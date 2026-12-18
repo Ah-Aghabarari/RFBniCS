@@ -3,15 +3,24 @@ requires = ["setuptools>=61.0.0", "wheel"]
 
 [project]
 name = "RFBniCS"
-version = "1.0.0"
-description = "Redox-flow battery modelling with FEniCSx"
+version = "2.0.0.dev0"
+description = "Redox-flow battery modelling with FEniCSx and sumfem"
 authors = [
     { name = "Jørgen S. Dokken", email = "dokken@simula.no" },
     { name = "Amirhossein Aghabarari", email = "amirhossein.aghabarari@nmbu.no" }
 ]
 license = { file = "LICENSE" }
 readme = "README.md"
-dependencies = ["fenics-dolfinx>=0.10.0", "packaging"]
+requires-python = ">=3.11"
+dependencies = [
+    # sumfem main, with the condensing simulation and the membrane wall of the
+    # gradient fit of supported electrolytes; it requires DOLFINx main
+    "sumfem @ git+https://github.com/scientificcomputing/sumfem.git",
+    "gmsh",
+    "matplotlib",
+    "numpy",
+    "sympy",
+]
 
 [project.optional-dependencies]
 test = [
@@ -19,6 +28,9 @@ test = [
     "coverage",
 ]
 dev = ["pdbpp", "ipython", "mypy", "ruff"]
+
+[tool.setuptools.package-data]
+rfbnics = ["parameters/*/*.toml"]
 
 [tool.pytest.ini_options]
 addopts = ["--import-mode=importlib"]
@@ -51,6 +63,7 @@ select = [
 [tool.ruff.lint.isort]
 known-first-party = ["rfbnics"]
 known-third-party = [
+    "sumfem",
     "basix",
     "dolfinx",
     "ffcx",
@@ -80,7 +93,7 @@ tag = true
 sign_tags = false
 tag_name = "v{new_version}"
 tag_message = "Bump version: {current_version} → {new_version}"
-current_version = "1.0.0"
+current_version = "2.0.0.dev0"
 
 
 [[tool.bumpversion.files]]

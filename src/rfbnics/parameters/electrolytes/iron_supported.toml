@@ -1,0 +1,24 @@
+# Fe2+ and Fe3+ in an excess of supporting electrolyte, which carries the
+# current, so that the iron ions neither migrate nor carry current. The data
+# are those of RfbFoam's validation case (Barzegari et al., 2026,
+# https://doi.org/10.26434/chemrxiv.10001658/v1).
+
+density = { value = 1015.0, unit = "kg/m**3" }
+kinematic_viscosity = { value = 1.126e-6, unit = "m**2/s" }
+conductivity = { value = 34.84, unit = "S/m" }
+temperature = { value = 293.5, unit = "K" }
+
+[[ions]]
+name = "Fe2"
+charge = 2
+diffusivity = { value = 5.7e-10, unit = "m**2/s" }
+
+[[ions]]
+name = "Fe3"
+charge = 3
+diffusivity = { value = 4.8e-10, unit = "m**2/s" }
+
+# The composition as prepared
+[composition]
+Fe2 = { value = 250.0, unit = "mol/m**3" }
+Fe3 = { value = 250.0, unit = "mol/m**3" }

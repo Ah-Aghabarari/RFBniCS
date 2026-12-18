@@ -1,0 +1,11 @@
+# Fe2+ <-> Fe3+ + e-, oxidized on discharge, with the kinetics of RfbFoam's
+# validation case (Barzegari et al., 2026,
+# https://doi.org/10.26434/chemrxiv.10001658/v1). The rate constant is
+# i0 / (F c_ref).
+
+reduced = "Fe2"
+oxidized = "Fe3"
+exchange_current_density = { value = 165.0, unit = "A/m**2" }
+reference_concentration = { value = 250.0, unit = "mol/m**3" }
+formal_potential = { value = 0.771, unit = "V" }
+oxidation_on_discharge = true
