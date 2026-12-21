@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "porous-electrode-solver"
+# Commit 59b35ef of https://github.com/harrywang1129/porous_electrode_solver, which has no
+# version of its own
+version = "0.0.0+59b35ef"
+description = "Wang et al.'s solver for nonlinearly coupled Poisson equations in dual-continuum porous electrodes"
+authors = [{ name = "Yuhe Wang" }]
+license = "GPL-3.0-only"
+license-files = ["LICENSE"]
+requires-python = ">=3.10"
+dependencies = ["numpy", "scipy"]
+
+[project.urls]
+Source = "https://github.com/harrywang1129/porous_electrode_solver"
+
+[tool.setuptools.packages.find]
+where = ["src"]

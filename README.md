@@ -41,8 +41,9 @@ python3 -m pip install -e .
 RFBniCS/
 ├── comparisons/
 │   ├── pybamm/
-│   ├── rfbfoam/
-│   └── wang/
+│   └── rfbfoam/
+├── paper_examples/
+│   └── wang_et_al/
 ├── examples/
 │   ├── 1D/
 │   ├── 2D/
@@ -94,9 +95,8 @@ python examples/3D_galvanostatic.py
 
 ## Verification and comparison cases
 
-Scripts used for the verification studies in the paper are available in `comparisons/`:
+The scripts of the paper's figures are in [`paper_examples/`](paper_examples/), with the comparison with Wang et al. in [`paper_examples/wang_et_al/`](paper_examples/wang_et_al/). Scripts used for the other verification studies in the paper are available in `comparisons/`:
 
-- [`wang/`](comparisons/wang/): comparison with Wang et al.
 - [`pybamm/`](comparisons/pybamm/): comparison with PyBaMM.
 - [`rfbfoam/`](comparisons/rfbfoam/): comparison with RfbFoam.
 
@@ -104,7 +104,7 @@ Scripts used for the verification studies in the paper are available in `compari
 
 RFBniCS is distributed under the MIT License. See [`LICENSE`](LICENSE) for details.
 
-The Wang et al. and RfbFoam repositories used in the comparison studies are licensed under the GNU General Public License v3.0. Copies of the corresponding licenses are included in their respective comparison directories.
+The Wang et al. and RfbFoam repositories used in the comparison studies are licensed under the GNU General Public License v3.0. Copies of the corresponding licenses are included in their directories, `paper_examples/wang_et_al/` and `comparisons/rfbfoam/`.
 
 ## Funding
 

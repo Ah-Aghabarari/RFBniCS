@@ -25,7 +25,15 @@ test = [
     "pytest",
     "pytest-xdist",
 ]
-demos = ["pyvista"]
+demos = ["pyvista", "scipy"]
+docs = [
+    "RFBniCS[demos]",
+    "jupyter-book<2",
+    "jupytext",
+    "sphinx-codeautolink",
+    # The html backend of PyVista's plots in the book
+    "trame-pyvista[jupyter]",
+]
 dev = ["pdbpp", "ipython", "mypy", "ruff"]
 
 [tool.pytest.ini_options]
@@ -46,7 +54,8 @@ indent-width = 4
 # The scripts of RFBniCS 1.0 that are not ported yet
 extend-exclude = [
     "comparisons/pybamm",
-    "comparisons/wang",
+    # Wang et al.'s solver, kept as they wrote it
+    "paper_examples/wang_et_al/src",
     "comparisons/rfbfoam/rfbnics_ftff.py",
 ]
 

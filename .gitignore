@@ -10,3 +10,8 @@ build/
 results/**/*.png
 mumps_ooc/
 *.csv
+_build/
+paper_examples/results/
+demos/results/
+*.pdf
+*.png

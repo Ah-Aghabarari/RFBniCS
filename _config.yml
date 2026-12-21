@@ -1,0 +1,70 @@
+# Book settings
+# Learn more at https://jupyterbook.org/customize/config.html
+
+title: "RFBniCS: redox flow battery cells with FEniCSx and sumfem"
+author: Amirhossein Aghabarari, Jørgen S. Dokken
+copyright: "2026"
+
+execute:
+  execute_notebooks: cache
+  # Seconds each cell of a demo may run for
+  timeout: 900
+
+only_build_toc_files: true
+exclude_patterns:
+  - ".pytest_cache/*"
+  - ".github/*"
+  - "**/.ipynb_checkpoints"
+
+repository:
+  url: https://github.com/scientificcomputing/RFBniCS
+  branch: main
+
+bibtex_bibfiles:
+  - references.bib
+
+html:
+  use_issues_button: true
+  use_repository_button: true
+
+parse:
+  myst_enable_extensions:
+    - amsmath
+    - dollarmath
+    - linkify
+    - html_admonition
+    - html_image
+
+sphinx:
+  extra_extensions:
+    - "sphinx.ext.autodoc"
+    - "sphinx.ext.napoleon"
+    - "sphinx.ext.viewcode"
+    - "sphinx.ext.intersphinx"
+    - sphinx_codeautolink
+
+  config:
+    html_theme_options:
+      navigation_with_keys: false
+    nb_custom_formats:
+      .py:
+        - jupytext.reads
+        - fmt: py
+    # A demo that raises fails the build, instead of a warning
+    nb_execution_raise_on_error: true
+    # Pages cite with {footcite} and {footbibliography}, whose footnotes MyST
+    # checks before sphinxcontrib-bibtex creates them
+    suppress_warnings: ["myst.footnote"]
+    myst_footnote_transition: false
+    autodoc_member_order: bysource
+    autodoc_typehints: description
+    codeautolink_concat_default: True
+    intersphinx_mapping:
+      python: ["https://docs.python.org/3", null]
+      # sumfem main, which RFBniCS installs
+      sumfem: ["https://scientificcomputing.github.io/sumfem/main/", null]
+      ufl: ["https://docs.fenicsproject.org/ufl/main/", null]
+      dolfinx: ["https://docs.fenicsproject.org/dolfinx/main/python", null]
+      sympy: ["https://docs.sympy.org/latest/", null]
+      numpy: ["https://numpy.org/doc/stable/", null]
+      scipy: ["https://docs.scipy.org/doc/scipy/", null]

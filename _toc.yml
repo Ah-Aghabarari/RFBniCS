@@ -1,0 +1,17 @@
+format: jb-book
+root: index.md
+
+parts:
+  - caption: "Demos"
+    chapters:
+      - file: "demos/vanadium_half_cell_1d.py"
+      - file: "demos/vanadium_half_cell_2d.py"
+      # - file: "demos/vanadium_half_cell_3d.py"
+      - file: "demos/vanadium_full_cell_2d.py"
+  - caption: "Figures of the paper"
+    chapters:
+      - file: "paper_examples/ucc_limit_approach.py"
+      - file: "paper_examples/ucc_wang_comparison.py"
+  - caption: "Python API"
+    chapters:
+      - file: "docs/api"
