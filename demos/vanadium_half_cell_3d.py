@@ -83,12 +83,20 @@ import pyvista
 import sympy.physics.units as syu
 import ufl
 from sumfem import discrete, solvers, symbolic
-from sumfem.electrochemistry import Electrolyte, FiberCorrelation, Ion, PorousElectrode, RedoxCouple
-from sumfem.models import Brinkman, BrinkmanForchheimer, GradDiv, NavierStokes, Stokes
+from sumfem.electrochemistry import Electrolyte, FiberCorrelation, Ion
+from sumfem.models import (
+    Brinkman,
+    BrinkmanForchheimer,
+    FibrousMedium,
+    GradDiv,
+    NavierStokes,
+    Stokes,
+)
 from sumfem.plotting import gather_grid
 from sumfem.post_processing import function_range
 
 from rfbnics.cells import FiniteVolumeHalfCell, HalfCell, RedoxHalfCell
+from rfbnics.materials import PorousElectrode, RedoxCouple
 
 # -
 
@@ -224,16 +232,20 @@ print(f"Cells: {num_cells}")
 # {footcite}`Barzegari2026`:
 
 # +
-electrode = PorousElectrode(
+felt = FibrousMedium(
     "electrode",
     domain,
     markers=("Electrode",),
     porosity=0.94,
-    conductivity=3402.1 * syu.siemens / syu.m,
-    specific_area=2.3e4 / syu.m,
     fiber_diameter=8.0 * syu.micrometer,  # RFBniCS: 0.5 micrometre
     kozeny_carman_constant=5.55,
     pore_length=100.0 * syu.micrometer,
+)
+electrode = PorousElectrode(
+    "electrode",
+    felt,
+    conductivity=3402.1 * syu.siemens / syu.m,
+    specific_area=2.3e4 / syu.m,
 )
 channels = ("InletChannel", "OutletChannel")
 viscosity = symbolic.Parameter(
@@ -268,9 +280,7 @@ inlet_velocity = symbolic.Parameter(
 
 # +
 height = 15e-3
-pressure_scale = symbolic.value_at_defaults(
-    viscosity * inlet_velocity * height / electrode.permeability()
-)
+pressure_scale = symbolic.value_at_defaults(viscosity * inlet_velocity * height / felt.permeability)
 u = symbolic.Field(
     "u",
     domain,
@@ -299,7 +309,7 @@ creeping = (
         u,
         p,
         electrode.porosity,
-        electrode.permeability(),
+        felt.permeability,
         viscosity,
         markers=electrode.markers,
     )
@@ -312,8 +322,8 @@ flow = (
         u,
         p,
         electrode.porosity,
-        electrode.permeability(),
-        electrode.forchheimer(),
+        felt.permeability,
+        felt.forchheimer,
         viscosity,
         density,
         markers=electrode.markers,

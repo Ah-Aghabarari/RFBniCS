@@ -10,9 +10,10 @@ shared by every case that uses it:
 A file writes a quantity as a table ``{value, unit}``, see
 :mod:`rfbnics.units`; :func:`load` returns it as a sympy quantity, the value
 times its unit. Plain numbers and strings stay as they are. Where a file's
-entries are the arguments of a sumfem class, e.g. ``electrodes/carbon_felt``
-of :class:`~sumfem.electrochemistry.PorousElectrode`, they pass to it as its
-keyword arguments.
+entries are the arguments of a class, e.g. ``couples/vanadium_negative`` of
+:class:`~rfbnics.materials.RedoxCouple`, they pass to it as its keyword
+arguments; ``electrodes/carbon_felt`` holds those of its medium in a table of
+its own.
 
 The geometry, the operating conditions and the discretization of a case are
 not materials, and are part of each demo.

@@ -13,9 +13,9 @@ import typing
 import sympy.physics.units as syu
 import ufl
 from sumfem.discrete import Discretization, MeshData
-from sumfem.electrochemistry.materials import Electrolyte, PorousElectrode, SupportedElectrolyte
+from sumfem.electrochemistry.materials import Electrolyte, SupportedElectrolyte
 from sumfem.electrochemistry.models import ProtonExchangeMembrane
-from sumfem.models import BoundaryFlux, Conduction
+from sumfem.models import BoundaryFlux, Conduction, FibrousMedium
 from sumfem.symbolic import (
     DirichletBC,
     Domain,
@@ -29,6 +29,7 @@ from sumfem.symbolic import (
 )
 from sumfem.symbolic.si import CONCENTRATION
 
+from rfbnics.materials import PorousElectrode
 from rfbnics.models import ElectrodeFlow, FlowSetup
 
 from .half_cell import RedoxHalfCell
@@ -255,15 +256,20 @@ class FullCell:
             The electrode, on the cells of the side's electrode.
         """
         prefix = side.capitalize()
-        return PorousElectrode(
-            f"{side}_electrode",
-            self._subdomains[f"{prefix}Electrode"],
+        name, domain = f"{side}_electrode", self._subdomains[f"{prefix}Electrode"]
+        felt = FibrousMedium(
+            name,
+            domain,
             (f"{prefix}Electrode",),
             porosity=spec.porosity,
-            conductivity=spec.conductivity,
-            specific_area=spec.specific_area,
             fiber_diameter=spec.fiber_diameter,
             kozeny_carman_constant=spec.kozeny_carman_constant,
+        )
+        return PorousElectrode(
+            name,
+            felt,
+            conductivity=spec.conductivity,
+            specific_area=spec.specific_area,
         )
 
     def _create_flow(

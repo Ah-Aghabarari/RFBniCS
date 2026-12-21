@@ -2,6 +2,7 @@
 
 - :mod:`rfbnics.cells`: half-cells and full cells, assembled from sumfem's
   electrochemistry materials and models;
+- :mod:`rfbnics.materials`: porous electrodes and redox couples;
 - :mod:`rfbnics.meshes`: the meshes of the cells, with their markers;
 - :mod:`rfbnics.models`: the laws of the cells, such as the flows of the
   electrolyte;

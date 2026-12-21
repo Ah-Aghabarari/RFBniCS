@@ -103,11 +103,12 @@ import numpy as np
 import pyvista
 import sympy.physics.units as syu
 from sumfem import discrete, solvers, symbolic
-from sumfem.electrochemistry import Electrolyte, Ion, PistonVelocity, RedoxCouple
+from sumfem.electrochemistry import Electrolyte, Ion, PistonVelocity
 from sumfem.plotting import gather_grid
 from sumfem.symbolic.si import to_si
 
 from rfbnics.cells import FlowSpec, FullCell, HalfCellSpec, MembraneSpec
+from rfbnics.materials import RedoxCouple
 from rfbnics.models import DarcyFlow
 
 # -
@@ -130,7 +131,7 @@ domain = symbolic.Domain("cell", "quadrilateral", length_scale=to_si(thickness, 
 # ## The sides
 #
 # Each side has a
-# {py:class}`RedoxCouple <sumfem.electrochemistry.RedoxCouple>`, as the
+# {py:class}`RedoxCouple <rfbnics.materials.RedoxCouple>`, as the
 # half-cell of {ref}`vanadium_half_cell_1d <vanadium-half-cell-couple>`:
 # those of Shah et al.'s eqs. 1 and 2, with the formal potentials and the
 # rate constants of their Table 4. Their eq. 20 has the porosity times the

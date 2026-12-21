@@ -16,11 +16,9 @@ from sumfem.electrochemistry import (
     Electrolyte,
     Ion,
     PistonVelocity,
-    PorousElectrode,
-    RedoxCouple,
     SupportedElectrolyte,
 )
-from sumfem.models import Accumulation, Diffusion
+from sumfem.models import Accumulation, Diffusion, PorousMedium
 from sumfem.solvers import BDF, Simulation
 from sumfem.symbolic import (
     Clock,
@@ -33,6 +31,7 @@ from sumfem.symbolic import (
 from sumfem.symbolic.si import CONCENTRATION, DIFFUSIVITY
 
 from rfbnics.cells import FlowSpec, FullCell, HalfCellSpec, MembraneSpec, RedoxHalfCell
+from rfbnics.materials import PorousElectrode, RedoxCouple
 from rfbnics.models import DarcyFlow
 
 LAYERS = (
@@ -197,14 +196,21 @@ def test_two_half_cells_share_the_electrolyte_potential_and_water():
     domain = Domain("cell", "interval")
     phi_l = Field("phi_l", domain, ("Lagrange", 1), unit=syu.volt)
     water = Field("c_H2O", domain, ("Lagrange", 1), unit=CONCENTRATION)
-    felt = {key: value for key, value in ELECTRODE.items() if key != "mass_transfer"}
+
     sides = {}
     for side in ("negative", "positive"):
         fields = {
             ion: Field(f"{side}_c_{ion}", domain, ("Lagrange", 1), unit=CONCENTRATION)
             for ion in ("H", "HSO4")
         }
-        electrode = PorousElectrode(f"{side}_electrode", domain, (side.capitalize(),), **felt)
+        name = f"{side}_electrode"
+        medium = PorousMedium(name, domain, (side.capitalize(),), porosity=ELECTRODE["porosity"])
+        electrode = PorousElectrode(
+            name,
+            medium,
+            conductivity=ELECTRODE["conductivity"],
+            specific_area=ELECTRODE["specific_area"],
+        )
         sides[side] = create_half_cell(
             side,
             domain,
@@ -524,7 +530,7 @@ def test_a_cell_at_rest_with_flow_stays_at_rest():
 
     electrode = cell.half_cells["negative"].electrode
     viscosity = cell.half_cells["negative"].electrolyte.viscosity
-    drop = value_at_defaults(viscosity * 2.5e-3 * HEIGHT / electrode.permeability())
+    drop = value_at_defaults(viscosity * 2.5e-3 * HEIGHT / electrode.medium.permeability)
     inlet = cell.subdomain("NegativeElectrode").ds("NegativeInlet")
     mean = disc.assemble_scalar(cell.pressure * inlet) / disc.assemble_scalar(1.0 * inlet)
     assert mean == pytest.approx(drop, rel=1e-6)
@@ -608,7 +614,7 @@ def test_any_flow_plugs_into_the_cell():
         assert vanadium == pytest.approx(0.0, abs=1e-8 * moles)
     electrode = cell.half_cells["negative"].electrode
     viscosity = cell.half_cells["negative"].electrolyte.viscosity
-    drop = value_at_defaults(viscosity * 2.5e-3 * HEIGHT / electrode.permeability())
+    drop = value_at_defaults(viscosity * 2.5e-3 * HEIGHT / electrode.medium.permeability)
     inlet = cell.subdomain("NegativeElectrode").ds("NegativeInlet")
     mean = disc.assemble_scalar(cell.pressure * inlet) / disc.assemble_scalar(1.0 * inlet)
     assert 0 < mean < 0.99 * drop
@@ -640,12 +646,9 @@ def test_inputs_can_be_fields_of_other_models():
     for side, spec in zip(("negative", "positive"), create_sides(domain, T)):
         k0 = create_parameter(f"{side}_rate", spec.couple.rate_constant, syu.m / syu.second)
         E0 = create_parameter(f"{side}_potential", spec.couple.formal_potential, syu.volt)
-        couple = dataclasses.replace(
-            spec.couple,
+        couple = spec.couple.reconstruct(
             rate_constant=k0 * ufl.exp(-activation * (1 / T - 1 / reference)),
             formal_potential=E0 + slope * (T - reference),
-            reactants=None if side == "negative" else spec.couple.reactants,
-            products=None if side == "negative" else spec.couple.products,
         )
         sides.append(
             dataclasses.replace(
