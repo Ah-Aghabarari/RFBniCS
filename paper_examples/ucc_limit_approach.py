@@ -20,7 +20,7 @@
 # result is Fig. 3 of the RFBniCS paper {footcite}`Aghabarari2026`, see its
 # Section IV.A.
 #
-# ## The model
+# ## Half-cell equations and their UCC limit
 #
 # The electrolyte holds the ions $\mathrm{V^{2+}}$, $\mathrm{V^{3+}}$,
 # $\mathrm{H^+}$, $\mathrm{HSO_4^-}$ and $\mathrm{SO_4^{2-}}$, of
