@@ -377,13 +377,21 @@ figure.savefig(results / "ucc_wang_error.pdf")
 plt.show()
 # -
 
-# Panel (c) shows the time of the nonlinear solve:
+# Panel (c) shows the time of the nonlinear solve, with the slope of first
+# order through the finest mesh of RFBniCS, and that of second order through
+# the second-finest mesh of Wang et al., over their four finest meshes:
 
 # +
 figure, axes = plt.subplots(figsize=panel_size, layout="constrained")
 axes.loglog(cells, seconds, "o-", label="RFBniCS")
 if wang is not None:
     axes.loglog(wang["cells"], wang["seconds"], "s--", label="Wang et al.")
+    # Over the four finest meshes, below which the solve grows more slowly
+    fine = wang["cells"][-4:]
+    quadratic = wang["seconds"][-2] * (fine / fine[-2]) ** 2
+    axes.loglog(fine, quadratic, "-.", color="k", label=r"$\mathcal{O}(N_x^2)$")
+linear = seconds[-1] * np.array(cells) / cells[-1]
+axes.loglog(cells, linear, ":", color="k", label=r"$\mathcal{O}(N_x)$")
 axes.set_xscale("log", base=2)
 axes.set_xlabel("$N_x$ (elements)")
 axes.set_ylabel("Runtime (s)")
