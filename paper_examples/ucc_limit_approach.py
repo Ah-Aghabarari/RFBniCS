@@ -82,36 +82,52 @@ from rfbnics.operation.potentiostatic import SteadyState
 
 # -
 
-# ## The parameters
+# ## Domain and boundary conditions
 #
-# The parameters of Table I, each with its unit, in SI units:
+# The felt has the width $W$, from the current collector at $x = 0$ to the
+# membrane at $x = W$, and the height $L$, from the inlet at $y = 0$ to the
+# outlet at $y = L$. The electrolyte enters the inlet at the velocity
+# $v_{\text{in}}$ with the inlet concentrations, and leaves the outlet at a
+# fixed pressure. The current density $j$, negative on charge, enters the
+# solid at the current collector and leaves the electrolyte at the membrane,
+# which passes only protons. We compare the profiles along the line
+# $x = W/2$.
+#
+# The width is from {footcite}`MunozPerales2022`; the height and the
+# current density are chosen:
+
 
 # +
-PARAMETERS = {
+def values(table: dict[str, tuple[float, str]]) -> dict[str, float]:
+    """Strip the units from a table of parameters.
+
+    Args:
+        table: The value and the unit of each parameter, by name.
+
+    Returns:
+        The value of each parameter, by name.
+    """
+    return {name: value for name, (value, _) in table.items()}
+
+
+GEOMETRY = {
     "width": (2.5e-3, "m"),
     "height": (1e-2, "m"),
-    "conductivity": (3402.1, "S/m"),
-    "specific_area": (2.3e4, "1/m"),
-    "porosity": (0.94, "-"),
-    "viscosity": (6.963e-3, "Pa s"),
-    "density": (1399.8, "kg/m^3"),
-    "kozeny_carman_constant": (5.55, "-"),
-    "fiber_diameter": (0.5e-6, "m"),
-    "rate_constant": (2.5e-7, "m/s"),
-    "formal_potential": (-0.36, "V"),
-    "temperature": (298.15, "K"),
+}
+BOUNDARY_CONDITIONS = {
     "current_density": (-0.5, "A/m^2"),
     "outlet_pressure": (3e5, "Pa"),
 }
-
-for name, (value, unit) in PARAMETERS.items():
-    print(f"{name:24s} {value:10.5g} {unit}")
-p = {name: value for name, (value, _) in PARAMETERS.items()}
+p = values(GEOMETRY) | values(BOUNDARY_CONDITIONS)
 # -
 
+# ## Symbolic models of the flow and the half-cell
+#
 # Each ion has its charge number, its diffusivity, in m²/s, and its inlet
-# concentration, in mol/m³. Sulfate has none, as it follows from
-# electroneutrality:
+# concentration, in mol/m³. The diffusivities of $\mathrm{H^+}$,
+# $\mathrm{HSO_4^-}$ and $\mathrm{SO_4^{2-}}$ are from {footcite}`Knehr2012`,
+# the rest from {footcite}`MunozPerales2022`, and the inlet concentrations are
+# chosen:
 
 # +
 IONS = {
@@ -121,103 +137,105 @@ IONS = {
     "HSO4": (-1, 1.33e-9, 1000.0),
     "SO4": (-2, 1.065e-9, None),
 }
+ELECTROLYTE = {
+    "temperature": (298.15, "K"),
+    "density": (1399.8, "kg/m^3"),
+    "viscosity": (6.963e-3, "Pa s"),
+}
+p |= values(ELECTROLYTE)
+# -
 
+# Sulfate has no inlet concentration of its own: the electrolyte is neutral,
+# $\sum_k z_k c_k = 0$, which gives it from the other ions:
+
+# +
 inlet = {ion: c for ion, (_, _, c) in IONS.items() if c is not None}
 inlet["SO4"] = -sum(IONS[ion][0] * c for ion, c in inlet.items()) / IONS["SO4"][0]
 print(f"Sulfate at the inlet: {inlet['SO4']:g} mol/m^3")
 # -
 
-# The inlet velocities run from slow to fast, and the profiles are evaluated at
-# points along the line $x = W/2$:
-
-velocities = [1e-7, 1e-6, 1e-5]
-points_along = 201
-F, R = scipy.constants.physical_constants["Faraday constant"][0], scipy.constants.R
-
-# ## The symbolic models
-#
-# The function below writes the half-cell of {eq}`approach-half-cell` with a
-# {py:class}`RedoxHalfCell <rfbnics.cells.RedoxHalfCell>`, and the flow of
-# {eq}`approach-darcy` with a {py:class}`Darcy <sumfem.models.Darcy>` model, an
-# inflow at the inlet and a fixed pressure at the outlet. The models are
-# symbolic: they hold no mesh, only a domain of quadrilaterals, which a mesh
-# binds when they are discretized. The pressure has the scale of the pressure
-# drop of Darcy's law over the height, for the scaled equations below:
-
+# The {py:class}`Electrolyte <sumfem.electrochemistry.Electrolyte>` of these
+# ions fills a domain of quadrilaterals:
 
 # +
-@dataclasses.dataclass(frozen=True)
-class Models:
-    """The symbolic models of the half-cell and its flow.
+domain = symbolic.Domain("felt", "quadrilateral")
+ions = [Ion(name, z, diffusivity) for name, (z, diffusivity, _) in IONS.items()]
+electrolyte = Electrolyte("electrolyte", domain, ions, **values(ELECTROLYTE))
+# -
 
-    Attributes:
-        domain: The domain of the felt.
-        flow: The Darcy flow, with the inflow at the inlet.
-        outlet: The pressure at the outlet.
-        cell: The half-cell, in the flow.
-    """
+# The felt is a {py:class}`FibrousMedium <sumfem.models.FibrousMedium>`, with
+# the Kozeny-Carman constant from {footcite}`Shah2008` and the rest from
+# {footcite}`MunozPerales2022`:
 
-    domain: symbolic.Domain
-    flow: symbolic.Residual
-    outlet: symbolic.DirichletBC
-    cell: RedoxHalfCell
+# +
+FELT = {
+    "porosity": (0.94, "-"),
+    "fiber_diameter": (0.5e-6, "m"),
+    "kozeny_carman_constant": (5.55, "-"),
+}
+p |= values(FELT)
+medium = FibrousMedium("felt", domain, **values(FELT))
+# -
 
+# The flow is a {py:class}`Darcy <sumfem.models.Darcy>` model, Eq. (23) of the
+# paper, with an inflow at the inlet and a fixed outlet pressure. The inlet
+# velocity is a parameter, whose default, the slowest velocity, scales the
+# pressure:
 
-def create_models(velocity: float) -> Models:
-    """Create the symbolic models of the half-cell at an inlet velocity.
+# +
+velocities = [1e-7, 1e-6, 1e-5]
+inflow = symbolic.Parameter(
+    "inlet_velocity", domain, default=min(velocities) * syu.m / syu.second, unit=syu.m / syu.second
+)
+resistance = float(symbolic.value_at_defaults(electrolyte.viscosity / medium.permeability))
+pressure = symbolic.Field(
+    "p", domain, ("Lagrange", 1), unit=syu.pascal, scale=resistance * min(velocities) * p["height"]
+)
+darcy = Darcy("darcy", pressure, medium.permeability, electrolyte.viscosity)
+flow = darcy + BoundaryFlux("inflow", pressure, inflow, ("Inlet",))
+outlet = symbolic.DirichletBC(pressure, "Outlet", p["outlet_pressure"])
+# -
 
-    Args:
-        velocity: The inlet velocity, in m/s.
+# The felt is a {py:class}`PorousElectrode <rfbnics.materials.PorousElectrode>`,
+# on which the {py:class}`RedoxCouple <rfbnics.materials.RedoxCouple>`
+# $\mathrm{V^{2+} \rightleftharpoons V^{3+} + e^-}$ reacts; discharge oxidizes
+# it, as in the negative half-cell. The transfer coefficients are from
+# {footcite}`Shah2008`, the rest from {footcite}`MunozPerales2022`:
 
-    Returns:
-        The models.
-    """
-    domain = symbolic.Domain("felt", "quadrilateral")
-    ions = [Ion(name, z, diffusivity) for name, (z, diffusivity, _) in IONS.items()]
-    electrolyte = Electrolyte(
-        "electrolyte", domain, ions, density=p["density"], viscosity=p["viscosity"]
-    )
-    medium = FibrousMedium(
-        "felt",
-        domain,
-        porosity=p["porosity"],
-        fiber_diameter=p["fiber_diameter"],
-        kozeny_carman_constant=p["kozeny_carman_constant"],
-    )
-    electrode = PorousElectrode(
-        "felt", medium, conductivity=p["conductivity"], specific_area=p["specific_area"]
-    )
-    couple = RedoxCouple(
-        "V2", "V3", p["rate_constant"], p["formal_potential"], oxidation_on_discharge=True
-    )
-    resistance = float(symbolic.value_at_defaults(electrolyte.viscosity / medium.permeability))
-    pressure = symbolic.Field(
-        "p", domain, ("Lagrange", 1), unit=syu.pascal, scale=resistance * velocity * p["height"]
-    )
-    darcy = Darcy("darcy", pressure, medium.permeability, electrolyte.viscosity)
-    inflow = symbolic.Parameter(
-        "inlet_velocity", domain, default=velocity * syu.m / syu.second, unit=syu.m / syu.second
-    )
-    cell = RedoxHalfCell(
-        domain,
-        electrolyte,
-        {ion: inlet[ion] for ion in ("V2", "V3", "H", "HSO4")},
-        couple,
-        electrode,
-        velocity=darcy.superficial_velocity,
-        mass_transfer=FiberCorrelation(),
-        outlet=("Outlet",),
-        proton_flux="H",
-        current=p["current_density"],
-    )
-    return Models(
-        domain=domain,
-        flow=darcy + BoundaryFlux("inflow", pressure, inflow, ("Inlet",)),
-        outlet=symbolic.DirichletBC(pressure, "Outlet", p["outlet_pressure"]),
-        cell=cell,
-    )
+# +
+ELECTRODE = {
+    "conductivity": (3402.1, "S/m"),
+    "specific_area": (2.3e4, "1/m"),
+}
+KINETICS = {
+    "rate_constant": (2.5e-7, "m/s"),
+    "formal_potential": (-0.36, "V"),
+    "anodic_transfer": (0.5, "-"),
+    "cathodic_transfer": (0.5, "-"),
+}
+p |= values(ELECTRODE) | values(KINETICS)
+electrode = PorousElectrode("felt", medium, **values(ELECTRODE))
+couple = RedoxCouple("V2", "V3", **values(KINETICS), oxidation_on_discharge=True)
+# -
 
+# The {py:class}`RedoxHalfCell <rfbnics.cells.RedoxHalfCell>` of
+# {eq}`approach-half-cell` combines them in the velocity of the flow, with the
+# mass transfer of
+# {py:class}`FiberCorrelation <sumfem.electrochemistry.FiberCorrelation>`:
 
+# +
+cell = RedoxHalfCell(
+    domain,
+    electrolyte,
+    {ion: inlet[ion] for ion in ("V2", "V3", "H", "HSO4")},
+    couple,
+    electrode,
+    velocity=darcy.superficial_velocity,
+    mass_transfer=FiberCorrelation(),
+    outlet=("Outlet",),
+    proton_flux="H",
+    current=p["current_density"],
+)
 # -
 
 # ## Units and scaling
