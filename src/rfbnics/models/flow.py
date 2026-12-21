@@ -8,13 +8,15 @@ pressure, the boundary conditions and how to solve the flow, e.g. from
 :class:`CreepingChannelFeltFlow`, the creeping limit, which is linear.
 """
 
+import typing
+
 import ufl
 from sumfem.models import Brinkman, BrinkmanForchheimer, NavierStokes, Stokes
 from sumfem.symbolic import Field, ResidualSum
 
 __all__ = ["ChannelFeltFlow", "ChannelFeltForchheimerFlow", "CreepingChannelFeltFlow"]
 
-Coefficient = float | ufl.core.expr.Expr
+Coefficient: typing.TypeAlias = float | ufl.core.expr.Expr
 """A coefficient of the flow: a number, or an expression with a unit."""
 
 
