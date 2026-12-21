@@ -62,6 +62,8 @@
 # + tags=["hide-input"]
 import pathlib
 
+from mpi4py import MPI
+
 import dolfinx.fem
 import matplotlib.pyplot as plt
 import numpy as np
