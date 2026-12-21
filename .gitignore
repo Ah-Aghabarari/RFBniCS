@@ -4,3 +4,9 @@ __pycache__/
 *.egg-info
 .mypy_cache/
 .pytest_cache/
+.ruff_cache/
+build/
+# Figures and the factors that MUMPS writes out of core
+results/**/*.png
+mumps_ooc/
+*.csv

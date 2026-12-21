@@ -1,0 +1,38 @@
+# Vanadium sulfate in sulfuric acid: the electrolyte of the negative half-cell
+# of a vanadium redox flow battery.
+
+viscosity = { value = 6.963e-3, unit = "Pa*s" }
+density = { value = 1399.8, unit = "kg/m**3" }
+
+# The ions; sulfate, the last, follows from electroneutrality
+[[ions]]
+name = "V2"
+charge = 2.0
+diffusivity = { value = 8.10e-12, unit = "m**2/s" }
+
+[[ions]]
+name = "V3"
+charge = 3.0
+diffusivity = { value = 1.65e-11, unit = "m**2/s" }
+
+[[ions]]
+name = "H"
+charge = 1.0
+diffusivity = { value = 9.312e-9, unit = "m**2/s" }
+
+[[ions]]
+name = "HSO4"
+charge = -1.0
+diffusivity = { value = 1.33e-9, unit = "m**2/s" }
+
+[[ions]]
+name = "SO4"
+charge = -2.0
+diffusivity = { value = 1.065e-9, unit = "m**2/s" }
+
+# The composition as prepared, of all ions but sulfate
+[composition]
+V2 = { value = 300.0, unit = "mol/m**3" }
+V3 = { value = 300.0, unit = "mol/m**3" }
+H = { value = 1000.0, unit = "mol/m**3" }
+HSO4 = { value = 1000.0, unit = "mol/m**3" }

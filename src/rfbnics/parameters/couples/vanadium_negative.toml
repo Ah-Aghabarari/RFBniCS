@@ -1,0 +1,9 @@
+# V2+ <-> V3+ + e-, the couple of the negative half-cell of a vanadium redox
+# flow battery, oxidized on discharge. The entries are the arguments of
+# sumfem's RedoxCouple.
+
+reduced = "V2"
+oxidized = "V3"
+rate_constant = { value = 2.5e-7, unit = "m/s" }
+formal_potential = { value = -0.36, unit = "V" }
+oxidation_on_discharge = true
