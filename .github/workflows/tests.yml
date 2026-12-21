@@ -1,0 +1,68 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  tests:
+    name: Tests, serial and on 2 MPI ranks, and the demos
+    runs-on: ubuntu-latest
+    # sumfem's CI runs on the nightly image; this job tests that sumfem main
+    # works on the latest release of DOLFINx
+    container: ghcr.io/fenics/dolfinx/dolfinx:stable
+    env:
+      # The demos plot with PyVista, off screen through EGL
+      PYVISTA_OFF_SCREEN: true
+      VTK_DEFAULT_OPENGL_WINDOW: vtkEGLRenderWindow
+      MPLBACKEND: Agg
+
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7
+
+      - name: Load the Open MPI settings
+        run: grep -v '^#' .github/workflows/openmpi.env >> "$GITHUB_ENV"
+
+      - name: Install the libraries of off-screen rendering
+        run: |
+          apt-get -o Acquire::Retries=5 update
+          apt-get -o Acquire::Retries=5 install -y --no-install-recommends \
+            libegl1 libegl-mesa0 libgl1 libopengl0 libxrender1
+
+      - name: Install RFBniCS with its test and demo dependencies
+        run: python3 -m pip install -e .[test,demos] mypy ruff
+
+      - name: Compile the forms without sum factorization
+        # The sum-factorized kernels of quadrilaterals and hexahedra take gcc
+        # far longer to compile, and the tests do not need them
+        run: |
+          mkdir -p ~/.config/ffcx
+          echo '{"sum_factorization": "never"}' > ~/.config/ffcx/ffcx_options.json
+
+      - name: Check the formatting and the lints
+        run: |
+          ruff check .
+          ruff format --check .
+
+      - name: Check the types
+        run: python3 -m mypy src/rfbnics
+
+      - name: Run the tests
+        run: python3 -m pytest -v -n auto tests
+
+      - name: Run the tests on 2 MPI ranks
+        # mpi4py aborts every rank when one raises, rather than leaving the
+        # others waiting
+        run: mpirun -n 2 python3 -m mpi4py -m pytest tests
+
+      - name: Run the demos
+        working-directory: demos
+        run: |
+          for demo in vanadium_*.py; do
+            echo "::group::$demo"
+            python3 "$demo"
+            echo "::endgroup::"
+          done
