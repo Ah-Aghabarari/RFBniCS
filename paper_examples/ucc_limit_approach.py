@@ -179,17 +179,31 @@ medium = FibrousMedium("felt", domain, **values(FELT))
 
 # The flow is a {py:class}`Darcy <sumfem.models.Darcy>` model, Eq. (23) of the
 # paper, with an inflow at the inlet and a fixed outlet pressure. The inlet
-# velocity is a parameter, whose default, the slowest velocity, scales the
-# pressure:
+# velocity is a parameter, set before each run. Its default, which also scales
+# the pressure, is the inlet velocity $Q / (W D)$ of the lowest flow rate $Q$
+# of the experiments of {footcite}`MunozPerales2022`, through their felt of
+# depth $D$:
 
 # +
-velocities = [1e-7, 1e-6, 1e-5]
+EXPERIMENT = {
+    "flow_rate": (5e-6 / 60.0, "m^3/s"),
+    "depth": (3.0e-2, "m"),
+}
+experiment = values(EXPERIMENT)
+representative_velocity = experiment["flow_rate"] / (p["width"] * experiment["depth"])
 inflow = symbolic.Parameter(
-    "inlet_velocity", domain, default=min(velocities) * syu.m / syu.second, unit=syu.m / syu.second
+    "inlet_velocity",
+    domain,
+    default=representative_velocity * syu.m / syu.second,
+    unit=syu.m / syu.second,
 )
 resistance = float(symbolic.value_at_defaults(electrolyte.viscosity / medium.permeability))
 pressure = symbolic.Field(
-    "p", domain, ("Lagrange", 1), unit=syu.pascal, scale=resistance * min(velocities) * p["height"]
+    "p",
+    domain,
+    ("Lagrange", 1),
+    unit=syu.pascal,
+    scale=resistance * representative_velocity * p["height"],
 )
 darcy = Darcy("darcy", pressure, medium.permeability, electrolyte.viscosity)
 flow = darcy + BoundaryFlux("inflow", pressure, inflow, ("Inlet",))
@@ -221,7 +235,10 @@ couple = RedoxCouple("V2", "V3", **values(KINETICS), oxidation_on_discharge=True
 # The {py:class}`RedoxHalfCell <rfbnics.cells.RedoxHalfCell>` of
 # {eq}`approach-half-cell` combines them in the velocity of the flow, with the
 # mass transfer of
-# {py:class}`FiberCorrelation <sumfem.electrochemistry.FiberCorrelation>`:
+# {py:class}`FiberCorrelation <sumfem.electrochemistry.FiberCorrelation>`. With
+# the current density given at both boundaries, the potentials are determined
+# up to a common constant; the half-cell fixes it with a zero mean of $\phi_l$
+# over the membrane, through a Lagrange multiplier, its gauge:
 
 # +
 cell = RedoxHalfCell(
@@ -238,22 +255,19 @@ cell = RedoxHalfCell(
 )
 # -
 
-# ## Units and scaling
+# ## Unit checks and scaled equations
 #
-# Before any mesh, we check that every equation has consistent units, and
-# scale it to order one: the flow by its pressure scale, and the half-cell, with
-# the time derivatives of backward Euler, by a time of the order of the largest
-# steps to its steady state. The scaled equations let Newton's method reach its
-# tolerance also on steps far longer than those of a cycle. The scales of the
-# equations, for the slowest flow:
+# We check the units of every equation and scale it to order one. The time
+# derivatives of the half-cell, with backward Euler, take the residence time
+# $L / v_{\text{in}}$ of the representative flow, in s, as their reference
+# time:
 
 # +
-time_scale = 1e3
-models = create_models(velocities[0])
-flow_system = symbolic.build_system(models.flow, check_units=True, factorize_equations=True)
+time_scale = p["height"] / representative_velocity
+flow_system = symbolic.build_system(flow, check_units=True, factorize_equations=True)
 cell_system = symbolic.build_system(
-    models.cell.model,
-    substitutions=solvers.BDF(1).substitutions(models.cell.model),
+    cell.model,
+    substitutions=solvers.BDF(1).substitutions(cell.model),
     check_units=True,
     factorize_equations=True,
     time_scale=time_scale,
@@ -262,28 +276,91 @@ for name, scale in {**flow_system.equation_scales, **cell_system.equation_scales
     print(f"{name:10s} {scale:.3e}")
 # -
 
-# ## The steady state
+# ## Steady states at four inlet velocities
 #
-# The felt is a rectangle of quadrilaterals with its four sides marked, see
-# {py:func}`create_rectangle <rfbnics.meshes.create_rectangle>`, and the
-# profiles run along its midline $x = W/2$:
-
-marked = meshes.create_rectangle(25, 100, p["width"], p["height"])
-line = ([p["width"] / 2, 0.0], [p["width"] / 2, p["height"]])
-
-# The function below binds the models to the mesh, solves the flow, and runs
-# the half-cell to its steady state. The time steps double from a small first
-# one up to a largest one, until the current density and the concentrations
-# change by less than a relative tolerance over a step, see
-# {py:class}`SteadyState <rfbnics.operation.potentiostatic.SteadyState>`.
-# Each step takes at least one Newton iteration. Near the steady state, the
-# residual of the previous solution can already lie below the absolute
-# tolerance; without the forced iteration, Newton's method then accepts it
-# unchanged, and the run stops at a false steady state. The function returns
-# the concentrations of the vanadium ions and the overpotential along the line:
-
+# The mesh, see {py:func}`create_rectangle <rfbnics.meshes.create_rectangle>`:
 
 # +
+marked = meshes.create_rectangle(25, 100, p["width"], p["height"])
+# -
+
+# We discretize once. Each step takes at least one Newton iteration, which
+# prevents a false steady state:
+
+# +
+conditions = cell.inlet_conditions("Inlet")
+disc = discrete.discretize(
+    [flow_system, outlet, cell.model, *conditions],
+    discrete.DomainMaps({domain: marked}),
+    max_quadrature_degree=4,
+)
+flow_solver = solvers.Solver(disc[flow_system], [outlet])
+simulation = solvers.Simulation(
+    disc,
+    cell.model,
+    conditions,
+    clock=symbolic.Clock(domain),
+    scheme=solvers.BDF(1),
+    petsc_options={
+        "snes_linesearch_type": "bt",
+        "snes_max_it": 100,
+        "snes_force_iteration": True,
+    },
+    check_units=True,
+    factorize_equations=True,
+    time_scale=time_scale,
+)
+# -
+
+# Fig. 3 compares three inlet velocities, in m/s, to which we add the
+# representative one. For each, the Péclet and
+# Damköhler numbers of Appendix C of the paper, the cell Péclet number, and the
+# fraction $X$ of the inlet $\mathrm{V^{2+}}$ converted over the height, with
+# the smallest effective diffusivity $D$ and the largest cell diameter $h$:
+#
+# $$
+# \begin{aligned}
+#   \mathrm{Pe} &= \frac{v_{\text{in}} L}{D}, \\
+#   \mathrm{Da}_c &= \frac{a k_0 L}{v_{\text{in}}}, \\
+#   \mathrm{Pe}_h &= \frac{v_{\text{in}} h}{2 D}, \\
+#   X &= \frac{|j| L}{W F c^{\text{in}}_{\mathrm{V^{2+}}} v_{\text{in}}}.
+# \end{aligned}
+# $$ (approach-numbers)
+
+# +
+velocities = [1e-7, 1e-6, 1e-5, representative_velocity]
+F, R = scipy.constants.physical_constants["Faraday constant"][0], scipy.constants.R
+mesh = disc.function(pressure).function_space.mesh
+tdim = mesh.topology.dim
+cells = np.arange(mesh.topology.index_map(tdim).size_local, dtype=np.int32)
+h = mesh.comm.allreduce(mesh.h(tdim, cells).max(initial=0.0), op=MPI.MAX)
+diffusivity = p["porosity"] ** 1.5 * min(d for _, d, _ in IONS.values())
+for v in velocities:
+    peclet = v * p["height"] / diffusivity
+    damkohler = p["specific_area"] * p["rate_constant"] * p["height"] / v
+    mesh_peclet = v * h / (2.0 * diffusivity)
+    converted = abs(p["current_density"]) * p["height"] / (p["width"] * F * inlet["V2"] * v)
+    print(
+        f"v = {v:.1e} m/s: Pe = {peclet:.2e}, Da_c = {damkohler:.2e}, "
+        f"Pe_h = {mesh_peclet:.2e}, X = {converted:.2e}"
+    )
+# -
+
+# Pe is large at every velocity, but $\mathrm{Da}_c$ falls below one only at
+# the representative velocity; the small current keeps $X$ small already at
+# the slower ones. $\mathrm{Pe}_h$ exceeds one at the faster velocities, yet
+# the profiles stay monotone.
+#
+# The function below sets the inlet velocity, solves the flow, runs the
+# half-cell to its steady state with doubling time steps, see
+# {py:class}`SteadyState <rfbnics.operation.potentiostatic.SteadyState>`, and
+# evaluates the profiles at points along the line $x = W/2$:
+
+# +
+line = ([p["width"] / 2, 0.0], [p["width"] / 2, p["height"]])
+points_along = 201
+
+
 def solve_full(velocity: float) -> dict[str, np.ndarray]:
     """Run the half-cell at an inlet velocity to its steady state.
 
@@ -294,36 +371,14 @@ def solve_full(velocity: float) -> dict[str, np.ndarray]:
         The coordinate y along the line, and the concentrations of V2+ and
         V3+ and the overpotential there.
     """
-    models = create_models(velocity)
-    cell = models.cell
-    flow = symbolic.build_system(models.flow, check_units=True, factorize_equations=True)
-    conditions = cell.inlet_conditions("Inlet")
-    disc = discrete.discretize(
-        [flow, models.outlet, cell.model, *conditions],
-        discrete.DomainMaps({models.domain: marked}),
-        max_quadrature_degree=4,
-    )
-    solvers.Solver(disc[flow], [models.outlet]).solve()
+    disc.set({inflow: velocity})
+    flow_solver.solve()
     cell.initialize(disc)
-    simulation = solvers.Simulation(
-        disc,
-        cell.model,
-        conditions,
-        clock=symbolic.Clock(models.domain),
-        scheme=solvers.BDF(1),
-        petsc_options={
-            "snes_linesearch_type": "bt",
-            "snes_max_it": 100,
-            "snes_force_iteration": True,
-        },
-        check_units=True,
-        factorize_equations=True,
-        time_scale=time_scale,
-    )
+    simulation.restart()
     reference = inlet["V2"]
     steady = SteadyState(disc, cell, reference, (-0.05 * reference, 10.0 * reference))
     steps = simulation.run_until(steady, (min(0.1 * 2**k, 1e5) for k in range(200)))
-    print(f"v = {velocity:g} m/s: steady after {steps} steps")
+    print(f"v = {velocity:.1e} m/s: steady after {steps} steps")
     # The overpotential, with the equilibrium potential of the local concentrations
     space = disc.function(cell.phi_s).function_space
     overpotential = dolfinx.fem.Function(space)
@@ -346,10 +401,10 @@ def solve_full(velocity: float) -> dict[str, np.ndarray]:
 full = {velocity: solve_full(velocity) for velocity in velocities}
 # -
 
-# ## The UCC limit
+# ## Solution in the UCC limit
 #
 # The parameters of {eq}`approach-ucc` follow from the inlet concentrations by
-# {eq}`approach-conductivity` and {eq}`approach-ucc-kinetics`:
+# Eqs. (9), (14) and (16) of the paper, with SciPy's constants:
 
 # +
 thermal = R * p["temperature"] / F
@@ -364,12 +419,10 @@ print(f"sigma_eff = {sigma_eff:.4g} S/m, kappa_eff = {kappa_eff:.4g} S/m")
 print(f"i0 = {i0:.4g} A/m^2, E_eq = {equilibrium:.4g} V")
 # -
 
-# The charge balances {eq}`approach-ucc` are sumfem components on the two
-# potentials: {py:class}`Conduction <sumfem.models.Conduction>` for the
-# conduction, {py:class}`Source <sumfem.models.Source>` for the reaction and
-# {py:class}`BoundaryFlux <sumfem.models.BoundaryFlux>` for the current at
-# the collector and the membrane. Their potentials are determined up to a
-# common constant, which the direct solver handles:
+# The charge balances {eq}`approach-ucc` as
+# {py:class}`Conduction <sumfem.models.Conduction>`,
+# {py:class}`Source <sumfem.models.Source>` and
+# {py:class}`BoundaryFlux <sumfem.models.BoundaryFlux>` components:
 
 # +
 domain = symbolic.Domain("felt", "quadrilateral")
@@ -395,53 +448,74 @@ points, values = evaluate_over_line(ucc_overpotential, *line, points_along)
 ucc = {"y": points[:, 1], "eta": values[:, 0]}
 # -
 
-# ## The profiles
+# ## Concentration profiles
 #
-# The faster the flow, the closer the concentrations stay to their inlet values,
-# and the closer the overpotential comes to that of the UCC limit:
+# The faster the flow, the closer the concentrations stay to their inlet values:
 
 assert (
     np.abs(full[velocities[-1]]["V2"] - inlet["V2"]).max()
     < np.abs(full[velocities[0]]["V2"] - inlet["V2"]).max()
 )
 
-# The two panels show the concentrations of the vanadium ions and the
-# overpotential along the line, with the UCC limit dotted. We write the figure
-# and the profiles to the folder `results`:
+# Each panel is a figure of its own, written as a PDF file to the folder
+# `results`, as for Fig. 4. We first write the profiles:
+
 
 # +
+def velocity_label(velocity: float) -> str:
+    """Write a velocity in the legend of a figure.
+
+    Args:
+        velocity: The velocity, in m/s.
+
+    Returns:
+        The velocity with one decimal, times a power of ten, in m/s.
+    """
+    mantissa, exponent = f"{velocity:.1e}".split("e")
+    return rf"$v = {mantissa} \times 10^{{{int(exponent)}}}$ m/s"
+
+
 results = pathlib.Path("results")
 results.mkdir(exist_ok=True)
 for velocity, profiles in full.items():
     np.savetxt(
-        results / f"ucc_limit_approach_v{velocity:g}.csv",
+        results / f"ucc_limit_approach_v{velocity:.1e}.csv",
         np.column_stack([profiles["y"], profiles["V2"], profiles["V3"], profiles["eta"]]),
         delimiter=",",
         header="y_m,c_V2_mol_per_m3,c_V3_mol_per_m3,eta_V",
         comments="",
     )
+panel_size = (5.0, 3.6)
+# -
 
-figure, (left, right) = plt.subplots(1, 2, figsize=(12, 4.5), layout="constrained")
-# The concentrations, with the inlet's of the UCC limit
-left.axhline(inlet["V2"], linestyle=":", color="k", label=f"UCC, c = {inlet['V2']:g}")
+# Panel (a) shows the concentration of $\mathrm{V^{2+}}$ along the line, and
+# that of the UCC limit, the inlet concentration:
+
+# +
+figure, axes = plt.subplots(figsize=panel_size, layout="constrained")
 for velocity, profiles in full.items():
-    left.plot(
-        1e3 * profiles["y"], profiles["V2"], "-o", markevery=20, label=f"V2, v = {velocity:g}"
-    )
-    left.plot(1e3 * profiles["y"], profiles["V3"], "--", label=f"V3, v = {velocity:g}")
-left.set_xlabel("Position from inlet to outlet, y (mm)")
-left.set_ylabel("Concentration (mol m⁻³)")
-left.legend(fontsize="small", ncols=2)
-# The overpotential
+    axes.plot(1e3 * profiles["y"], profiles["V2"], label=velocity_label(velocity))
+axes.axhline(inlet["V2"], linestyle=":", color="k", label="UCC")
+axes.set_xlabel("Position from inlet to outlet, $y$ (mm)")
+axes.set_ylabel(r"Concentration of V$^{2+}$ (mol m$^{-3}$)")
+axes.grid(True)
+axes.legend()
+figure.savefig(results / "ucc_limit_approach_V2.pdf")
+plt.show()
+# -
+
+# Panel (b) shows $\mathrm{V^{3+}}$, which approaches the same limit from below:
+
+# +
+figure, axes = plt.subplots(figsize=panel_size, layout="constrained")
 for velocity, profiles in full.items():
-    right.plot(1e3 * profiles["y"], profiles["eta"], label=f"v = {velocity:g}")
-right.plot(1e3 * ucc["y"], ucc["eta"], ":", color="k", label="UCC")
-right.set_xlabel("Position from inlet to outlet, y (mm)")
-right.set_ylabel("Overpotential, η (V)")
-right.legend()
-for axes in (left, right):
-    axes.grid(True)
-figure.savefig(results / "ucc_limit_approach.png", dpi=150)
+    axes.plot(1e3 * profiles["y"], profiles["V3"], label=velocity_label(velocity))
+axes.axhline(inlet["V3"], linestyle=":", color="k", label="UCC")
+axes.set_xlabel("Position from inlet to outlet, $y$ (mm)")
+axes.set_ylabel(r"Concentration of V$^{3+}$ (mol m$^{-3}$)")
+axes.grid(True)
+axes.legend()
+figure.savefig(results / "ucc_limit_approach_V3.pdf")
 plt.show()
 # -
 
