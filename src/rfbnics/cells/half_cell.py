@@ -19,7 +19,6 @@ from __future__ import annotations
 
 import abc
 import functools
-import math
 import types
 import typing
 import warnings
@@ -28,7 +27,7 @@ from mpi4py import MPI
 
 import dolfinx.fem
 import numpy as np
-import sympy
+import numpy.typing as npt
 import sympy.physics.units as syu
 import ufl
 from sumfem.discrete import Discretization
@@ -256,7 +255,8 @@ class HalfCell(abc.ABC):
             charge equation independent of the balances of the ions.
         reservoir: The concentration of each transported ion in the
             reservoir, in mol/m^3 or a quantity with units, the default of
-            the parameter ``"<name>.c0_<ion>"``. With a
+            the parameter ``"<name>.c0_<ion>"``, or an expression, used as
+            given, e.g. of the time or of a tank's field. With a
             :class:`~sumfem.electrochemistry.SupportedElectrolyte`, every ion
             is transported.
         couple: The redox couple and its reaction: the coefficients
@@ -371,7 +371,7 @@ class HalfCell(abc.ABC):
     _concentrations: types.MappingProxyType[str, Field]
     """Concentration of each transported ion, by ion name."""
 
-    _inlet: types.MappingProxyType[str, Parameter]
+    _inlet: types.MappingProxyType[str, ufl.core.expr.Expr]
     """Reservoir concentration of each transported ion, by ion name."""
 
     _current: ufl.core.expr.Expr
@@ -420,7 +420,7 @@ class HalfCell(abc.ABC):
         self,
         domain: Domain,
         electrolyte: Electrolyte,
-        reservoir: typing.Mapping[str, float | sympy.Expr],
+        reservoir: typing.Mapping[str, ExpressionOrDefault],
         couple: RedoxCouple,
         electrode: PorousElectrode,
         channels: tuple[str, ...] = (),
@@ -505,7 +505,7 @@ class HalfCell(abc.ABC):
     def _create_fields(
         self,
         ions: typing.Sequence[Ion],
-        reservoir: typing.Mapping[str, float | sympy.Expr],
+        reservoir: typing.Mapping[str, ExpressionOrDefault],
         potential_degree: int,
         phi_s: Field | None,
         phi_l: Field | None,
@@ -546,19 +546,19 @@ class HalfCell(abc.ABC):
 
     def _create_parameters(
         self,
-        reservoir: typing.Mapping[str, float | sympy.Expr],
+        reservoir: typing.Mapping[str, ExpressionOrDefault],
         current: ExpressionOrDefault,
         applied_voltage: ExpressionOrDefault,
     ) -> None:
         """Create the parameters of the cell.
 
-        These are the reservoir concentrations, the current density unless
-        it is an expression, the area ratio, the kinetic parameters of the
+        These are the reservoir concentrations and the current density,
+        unless they are expressions, the area ratio, the kinetic parameters of the
         couple, and the applied voltage of a potentiostatic cell.
 
         Args:
-            reservoir: The default reservoir concentration of each
-                transported ion.
+            reservoir: The reservoir concentration of each transported ion,
+                or its default.
             current: The current density, or its default.
             applied_voltage: The applied voltage, or its default, or
                 ``None`` for a galvanostatic cell, which then has no such
@@ -568,10 +568,10 @@ class HalfCell(abc.ABC):
         pair = f"{couple.reduced}/{couple.oxidized}"
         self._inlet = types.MappingProxyType(
             {
-                ion: Parameter(
+                ion: expression_or_parameter(
                     f"{name}.c0_{ion}",
+                    value,
                     domain,
-                    default=value,
                     unit=CONCENTRATION,
                     doc=f"Reservoir concentration of {ion}",
                 )
@@ -864,15 +864,13 @@ class HalfCell(abc.ABC):
             functionals["membrane_potential"] = self._phi_l * ds_membrane
         couple, e = self._couple, self._electrolyte
         dx = domain.dx(*self._electrode.markers)
-        ratio = self.reservoir_concentration(couple.oxidized) / self.reservoir_concentration(
-            couple.reduced
-        )
+        ratio = self._inlet[couple.oxidized] / self._inlet[couple.reduced]
         thermal = e.R * e.T / (couple.electrons * e.F)
         functionals["electrode_volume"] = 1.0 * dx
         functionals["faradaic_current"] = self._reaction.source() * dx
         functionals["formal_potential"] = self._formal_potential * dx
         functionals["equilibrium_potential"] = (
-            self._formal_potential + thermal * math.log(ratio)
+            self._formal_potential + thermal * ufl.ln(ratio)
         ) * dx
         for role, ion in (
             ("reduced", self._couple.reduced),
@@ -931,8 +929,12 @@ class HalfCell(abc.ABC):
         return self._concentrations
 
     @property
-    def inlet(self) -> typing.Mapping[str, Parameter]:
-        """Reservoir concentration of each transported ion, by ion name."""
+    def inlet(self) -> typing.Mapping[str, ufl.core.expr.Expr]:
+        """Reservoir concentration of each transported ion, by ion name.
+
+        The parameter ``"<name>.c0_<ion>"``, unless the reservoir gave an
+        expression.
+        """
         return self._inlet
 
     @property
@@ -978,28 +980,51 @@ class HalfCell(abc.ABC):
         """Ratio of the membrane area to the current collector area."""
         return self._area_ratio
 
-    def reservoir_concentration(self, ion: str) -> float:
-        """The reservoir concentration of a transported ion, as given.
+    def reservoir_concentration(self, ion: str, discretization: Discretization) -> float:
+        """The reservoir concentration of a transported ion, on a discretization.
+
+        Its mean over the electrode, for a reservoir given as an expression;
+        a parameter takes the value set on the discretization, or its default.
 
         Args:
             ion: The name of the ion.
+            discretization: The discretization of the cell.
 
         Returns:
-            The default of its parameter ``"<name>.c0_<ion>"``, in mol/m^3.
+            The concentration, in mol/m^3.
         """
-        default = self._inlet[ion].default_si
-        assert default is not None
-        return float(default)
+        dx = self._domain.dx(*self._electrode.markers)
+        amount = self._inlet[ion] * dx
+        discretization.add(amount)
+        return discretization.assemble_scalar(amount) / discretization.assemble_scalar(1.0 * dx)
+
+    def reservoir_value(
+        self, ion: str, discretization: Discretization
+    ) -> npt.NDArray[np.floating] | ufl.core.expr.Expr:
+        """The reservoir concentration of a transported ion, to set a field to.
+
+        Args:
+            ion: The name of the ion.
+            discretization: The discretization of the cell.
+
+        Returns:
+            The value of a parameter, set on the discretization or its
+            default, or the expression of a reservoir given as one.
+        """
+        reservoir = self._inlet[ion]
+        if not isinstance(reservoir, Parameter):
+            return reservoir
+        discretization.add(reservoir)
+        return discretization.value(reservoir)
 
     def equilibrium_potential(self, discretization: Discretization) -> float:
         """Nernst's potential of the couple at its reservoir concentrations.
 
         That is ``E0 + R T / (n F) ln(c_ox / c_red)``, see
         :meth:`~sumfem.electrochemistry.ButlerVolmer.equilibrium_potential`,
-        with the reservoir concentrations as given,
-        :meth:`reservoir_concentration`, averaged over the electrode, so that
-        a formal potential or a temperature given as an expression, e.g. of
-        a field, counts with its values on the discretization.
+        with the reservoir concentrations on the discretization, averaged over
+        the electrode, so that a formal potential, a temperature or a reservoir
+        given as an expression, e.g. of a field, counts with its values there.
 
         Args:
             discretization: The discretization, for the values of the
@@ -1010,14 +1035,15 @@ class HalfCell(abc.ABC):
         """
         assemble = discretization.assemble_scalar
         f = self._functionals
+        discretization.add(f["equilibrium_potential"])
         return assemble(f["equilibrium_potential"]) / assemble(f["electrode_volume"])
 
     def initialize(self, discretization: Discretization) -> None:
         """Set a state at rest, as RFBniCS starts.
 
-        The concentrations start at their reservoir values: those set in the
-        discretization, or those given, if no model uses them, e.g. in a
-        closed cell. The solid starts at zero and the electrolyte at minus
+        The concentrations start at their reservoir values: those set on the
+        discretization, or the defaults, e.g. in a closed cell, whose models
+        use none. The solid starts at zero and the electrolyte at minus
         the formal potential, its mean over the electrode if it is an
         expression.
 
@@ -1025,10 +1051,7 @@ class HalfCell(abc.ABC):
             discretization: The discretization of the cell.
         """
         values: dict[str | ufl.Coefficient, typing.Any] = {
-            c: discretization.value(self._inlet[ion])
-            if self._inlet[ion] in discretization
-            else self.reservoir_concentration(ion)
-            for ion, c in self._concentrations.items()
+            c: self.reservoir_value(ion, discretization) for ion, c in self._concentrations.items()
         }
         assemble = discretization.assemble_scalar
         f = self._functionals
@@ -1234,7 +1257,7 @@ class RedoxHalfCell(HalfCell):
         self,
         domain: Domain,
         electrolyte: Electrolyte,
-        reservoir: typing.Mapping[str, float | sympy.Expr],
+        reservoir: typing.Mapping[str, ExpressionOrDefault],
         couple: RedoxCouple,
         electrode: PorousElectrode,
         *,
@@ -1372,7 +1395,7 @@ class FiniteVolumeHalfCell(HalfCell):
         self,
         domain: Domain,
         electrolyte: Electrolyte,
-        reservoir: typing.Mapping[str, float | sympy.Expr],
+        reservoir: typing.Mapping[str, ExpressionOrDefault],
         couple: RedoxCouple,
         electrode: PorousElectrode,
         *,
@@ -1526,7 +1549,7 @@ class HybridFiniteVolumeHalfCell(HalfCell):
         self,
         domain: Domain,
         electrolyte: Electrolyte,
-        reservoir: typing.Mapping[str, float | sympy.Expr],
+        reservoir: typing.Mapping[str, ExpressionOrDefault],
         couple: RedoxCouple,
         electrode: PorousElectrode,
         *,
@@ -1643,9 +1666,7 @@ class HybridFiniteVolumeHalfCell(HalfCell):
         super().initialize(discretization)
         discretization.set(
             {
-                lam: discretization.value(self._inlet[ion])
-                if self._inlet[ion] in discretization
-                else self.reservoir_concentration(ion)
+                lam: self.reservoir_value(ion, discretization)
                 for ion, lam in self.facet_concentrations.items()
             }
         )
@@ -1752,7 +1773,7 @@ class DiscontinuousHalfCell(HalfCell):
         self,
         domain: Domain,
         electrolyte: Electrolyte,
-        reservoir: typing.Mapping[str, float | sympy.Expr],
+        reservoir: typing.Mapping[str, ExpressionOrDefault],
         couple: RedoxCouple,
         electrode: PorousElectrode,
         *,
@@ -1919,7 +1940,7 @@ def _check_facet_inlet(inlet: tuple[str, ...], options: typing.Mapping[str, typi
 
 def _check_reservoir(
     ions: typing.Sequence[Ion],
-    reservoir: typing.Mapping[str, float | sympy.Expr],
+    reservoir: typing.Mapping[str, ExpressionOrDefault],
     couple: RedoxCouple,
     supported: bool = False,
 ) -> None:
