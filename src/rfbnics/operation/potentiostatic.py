@@ -12,9 +12,10 @@ from mpi4py import MPI
 
 import numpy as np
 from sumfem import discrete, solvers, symbolic
-from sumfem.electrochemistry import HalfCell
 from sumfem.post_processing import function_range
 from sumfem.solvers.simulation import owned
+
+from rfbnics.cells import HalfCell
 
 __all__ = ["SteadyState", "ramp_voltage"]
 
@@ -127,9 +128,14 @@ def ramp_voltage(
 ) -> None:
     """Change the applied voltage in increments, one time step each.
 
-    Newton's method converges from one steady state to the next one after a
-    small change of the voltage, but not always after a large one. The clock
-    keeps ``step`` as its time step.
+    Note:
+        This is an internal numerical helper, not part of the experiment.
+        Newton's method converges from one steady state to the next one after
+        a small change of the voltage, but not always after a large one. The
+        steady state at the new voltage does not depend on the ramp, so the
+        ramp's steps have no physical meaning.
+
+    The clock keeps ``step`` as its time step.
 
     Args:
         simulation: The simulation of the cell.
