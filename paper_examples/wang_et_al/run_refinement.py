@@ -43,11 +43,11 @@ def solve(nx: int, ny: int) -> tuple[np.ndarray, np.ndarray, float]:
     """Solve on nx x ny cells.
 
     Args:
-        nx: The number of cells across the thickness.
+        nx: The number of cells across the width.
         ny: The number of cells along the height.
 
     Returns:
-        The cell centres across the thickness, the overpotential there in a row
+        The cell centres across the width, the overpotential there in a row
         next to the midline, and the time of the nonlinear solve in seconds.
     """
     n = nx * ny
@@ -76,7 +76,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument(
         "--cells", type=int, nargs="+", default=[2**k for k in range(3, 12)],
-        help="Numbers of cells across the thickness",
+        help="Numbers of cells across the width",
     )  # fmt: skip
     parser.add_argument("--cells-along", type=int, default=10, help="Cells along the height")
     parser.add_argument(

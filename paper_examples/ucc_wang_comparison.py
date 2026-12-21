@@ -19,7 +19,7 @@
 # solver of Wang et al. {footcite}`Wang2025`. The result is Fig. 4 of the
 # RFBniCS paper {footcite}`Aghabarari2026`, see its Section IV.A.
 #
-# ## The model
+# ## Charge balances in the UCC limit
 #
 # At a high flow rate, the concentrations equal the inlet concentrations
 # throughout the electrode, so only the potentials of the solid, $\phi_s$, and
@@ -60,16 +60,16 @@ from rfbnics import meshes
 
 # -
 
-# ## The electrode
+# ## Domain and boundary conditions
 #
-# We adopt the problem of Wang et al. The electrode has the thickness $W$,
+# We adopt the problem of Wang et al. The electrode has the width $W$,
 # from the current collector at $x = 0$ to the membrane at $x = W$, and the
 # height $L$. The applied current density $j$, which charges the electrode,
 # enters the solid at the current collector and leaves the electrolyte at the
 # membrane; the other boundaries carry no current. The potentials are then
 # determined up to a common constant, which drops out of $\eta$.
 #
-# ## The parameters
+# ## Parameters of Table II
 #
 # The parameters of Wang et al., Table II of the paper, each with its unit, in
 # SI units. Both vanadium ions have the same diffusivity, and the current
@@ -119,7 +119,7 @@ for name in ("electrolyte_conductivity", "exchange_current_density", "equilibriu
     print(f"{name:26s} {p[name]:.6g}")
 # -
 
-# ## The symbolic model
+# ## Symbolic model of the charge balances
 #
 # Each term of the weak form of {eq}`ucc-model` is a sumfem component on the
 # two potentials:
@@ -151,7 +151,7 @@ model = (
 )
 # -
 
-# ## The finite element solution
+# ## Finite element solution on a rectangle
 #
 # The function below binds the model to a mesh of $N_x \times N_y$
 # quadrilaterals with its collector and membrane marked, see
@@ -166,7 +166,7 @@ def solve_ucc(nx: int, ny: int) -> tuple[dolfinx.fem.Function, float, int]:
     """Solve the charge balances on a mesh of the electrode.
 
     Args:
-        nx: The number of cells across the thickness.
+        nx: The number of cells across the width.
         ny: The number of cells along the height.
 
     Returns:
@@ -187,10 +187,10 @@ def solve_ucc(nx: int, ny: int) -> tuple[dolfinx.fem.Function, float, int]:
 
 # -
 
-# ## The reference ODE solution
+# ## Reference ODE solution across the width
 #
 # The solution does not depend on $y$, so {eq}`ucc-model` reduces to an ODE for
-# the overpotential across the thickness, Eq. (45) of the paper. We solve it
+# the overpotential across the width, Eq. (45) of the paper. We solve it
 # as a first-order system, with the current density $i_l$ of the electrolyte:
 #
 # $$
@@ -208,7 +208,7 @@ def solve_ucc(nx: int, ny: int) -> tuple[dolfinx.fem.Function, float, int]:
 
 # +
 def solve_reference_ode():
-    """Solve {eq}`ucc-reference-ode` across the thickness.
+    """Solve {eq}`ucc-reference-ode` across the width.
 
     Returns:
         The result of ``solve_bvp``, whose ``sol`` gives the overpotential and
@@ -240,9 +240,9 @@ def solve_reference_ode():
 ode_solution = solve_reference_ode()
 # -
 
-# ## The refinement study
+# ## Convergence under mesh refinement
 #
-# We refine the mesh across the thickness at a fixed number of cells along the
+# We refine the mesh across the width at a fixed number of cells along the
 # height, and compare the overpotential on the midline $y = L/2$ with the
 # reference ODE solution by the relative $L^2$ error, integrated with the
 # trapezoidal rule on points much finer than the cells:
@@ -320,7 +320,7 @@ else:
 # The two scripts time their solves in separate runs, so their runtimes are
 # comparable only when both ran on the same machine.
 #
-# ## The figures
+# ## Panels of Fig. 4
 #
 # Each panel of Fig. 4 of the paper is a figure of its own, written as a PDF
 # file to the folder `results`, so that it can replace the panel of the paper.
@@ -341,7 +341,7 @@ panel_size = (5.0, 3.6)
 # -
 
 # Panel (a) shows the overpotential of the finest mesh against the reference
-# ODE solution, across the thickness in mm:
+# ODE solution, across the width in mm:
 
 # +
 figure, axes = plt.subplots(figsize=panel_size, layout="constrained")
