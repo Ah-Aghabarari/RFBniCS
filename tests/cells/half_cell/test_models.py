@@ -1,5 +1,7 @@
 """The RFBniCS models: units, structure, schedules and post-processing."""
 
+import dataclasses
+
 from mpi4py import MPI
 
 import dolfinx.fem
@@ -65,7 +67,7 @@ def test_half_cells_have_consistent_units(reference):
         velocity=darcy.superficial_velocity,
         mass_transfer=FiberCorrelation(),
         outlet=("Outlet",),
-        proton_flux=True,
+        proton_flux="H",
         density=density,
         viscosity=viscosity,
     )
@@ -102,7 +104,7 @@ def test_half_cells_have_consistent_units(reference):
         velocity=u,
         mass_transfer=FiberCorrelation(),
         outlet=("Outlet",),
-        proton_flux=True,
+        proton_flux="H",
         density=density,
         viscosity=viscosity,
     )
@@ -180,6 +182,8 @@ def test_half_cell_errors(reference):
         reference.half_cell(domain, velocity=ufl.as_vector((1e-4,)))
     with pytest.raises(ValueError, match="degree of one or higher"):
         reference.half_cell(domain, concentration_degree=0)
+    with pytest.raises(ValueError, match="needs the protons 'SO4'"):
+        reference.half_cell(domain, proton_flux="SO4")
     with pytest.raises(TypeError, match="abstract"):
         HalfCell(
             domain,
@@ -188,6 +192,21 @@ def test_half_cell_errors(reference):
             reference.COUPLE,
             reference.electrode(domain),
         )
+
+
+def test_the_protons_may_have_any_name(reference):
+    """The ion that carries the membrane current is the one named, here
+    protons called "Hp"."""
+    domain = Domain("cell", "interval")
+    ions = [
+        dataclasses.replace(ion, name="Hp") if ion.name == "H" else ion for ion in reference.IONS
+    ]
+    reservoir = {("Hp" if ion == "H" else ion): c for ion, c in reference.RESERVOIR.items()}
+    cell = reference.half_cell(domain, ions=ions, reservoir=reservoir, proton_flux="Hp")
+    components = {c.name: c for c in cell.model.components}
+    (test_function,) = components["cell_proton_flux"].form.arguments()
+    assert test_function == cell.concentrations["Hp"].v
+    reference.assert_consistent(cell.model)
 
 
 def test_the_cell_binds_its_concentrations_to_a_copy_of_the_electrolyte(reference):
@@ -325,7 +344,7 @@ def test_a_resolved_collector_and_membrane_carry_no_currents(reference):
     with pytest.raises(ValueError, match="resolves them"):
         cell.voltage(None)
     with pytest.raises(ValueError, match="needs its markers"):
-        reference.half_cell(domain, membrane=None, proton_flux=True)
+        reference.half_cell(domain, membrane=None, proton_flux="H")
 
 
 def test_the_balanced_ion_is_checked_for_its_minimum(reference):
@@ -446,7 +465,7 @@ def test_potentiostatic_errors(reference):
     with pytest.raises(ValueError, match="markers of the current collector"):
         reference.half_cell(line, collector=None, applied_voltage=0.1)
     with pytest.raises(ValueError, match="no given current for the protons"):
-        reference.half_cell(line, proton_flux=True, applied_voltage=0.1)
+        reference.half_cell(line, proton_flux="H", applied_voltage=0.1)
     with pytest.raises(ValueError, match="so its current is not given"):
         reference.half_cell(line, current=Parameter("j", line), applied_voltage=0.1)
     cell = reference.half_cell(line, applied_voltage=0.1)

@@ -392,7 +392,7 @@ cell = FiniteVolumeHalfCell(
     outlet=("Outlet",),
     inlet=("Inlet",),
     walls=("Walls",),
-    proton_flux=True,
+    proton_flux="H",
 )
 # -
 
@@ -500,7 +500,7 @@ def charge_near_end(
         velocity=u,
         mass_transfer=FiberCorrelation(),
         outlet=("Outlet",),
-        proton_flux=True,
+        proton_flux="H",
         **options,
     )
     conditions = half.inlet_conditions("Inlet") if cls is RedoxHalfCell else []
