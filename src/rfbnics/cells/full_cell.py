@@ -12,8 +12,9 @@ import typing
 
 import sympy.physics.units as syu
 import ufl
-
 from sumfem.discrete import Discretization, MeshData
+from sumfem.electrochemistry.materials import Electrolyte, PorousElectrode, SupportedElectrolyte
+from sumfem.electrochemistry.models import ProtonExchangeMembrane
 from sumfem.models import BoundaryFlux, Conduction
 from sumfem.symbolic import (
     DirichletBC,
@@ -28,10 +29,8 @@ from sumfem.symbolic import (
 )
 from sumfem.symbolic.si import CONCENTRATION
 
-from sumfem.electrochemistry.materials import Electrolyte, PorousElectrode, SupportedElectrolyte
-from sumfem.electrochemistry.models import ProtonExchangeMembrane
-
 from rfbnics.models import ElectrodeFlow, FlowSetup
+
 from .half_cell import RedoxHalfCell
 from .specs import PROTONS, WATER, FlowSpec, HalfCellSpec, MembraneSpec
 
@@ -202,9 +201,7 @@ class FullCell:
             if WATER in negative.reservoir
             else None
         )
-        electrodes = {
-            side: self._create_electrode(side, spec) for side, spec in specs.items()
-        }
+        electrodes = {side: self._create_electrode(side, spec) for side, spec in specs.items()}
         self._create_flow(
             electrodes,
             {side: spec.electrolyte for side, spec in specs.items()},
@@ -306,23 +303,14 @@ class FullCell:
             electrolyte=self._subdomains["Electrolyte"],
             electrodes=types.MappingProxyType(dict(electrodes)),
             subdomains=types.MappingProxyType(
-                {
-                    side: self._subdomains[f"{side.capitalize()}Electrode"]
-                    for side in SIDES
-                }
+                {side: self._subdomains[f"{side.capitalize()}Electrode"] for side in SIDES}
             ),
             viscosities=types.MappingProxyType(
                 {side: e.viscosity for side, e in electrolytes.items()}
             ),
-            densities=types.MappingProxyType(
-                {side: e.density for side, e in electrolytes.items()}
-            ),
-            inlets=types.MappingProxyType(
-                {side: f"{side.capitalize()}Inlet" for side in SIDES}
-            ),
-            outlets=types.MappingProxyType(
-                {side: f"{side.capitalize()}Outlet" for side in SIDES}
-            ),
+            densities=types.MappingProxyType({side: e.density for side, e in electrolytes.items()}),
+            inlets=types.MappingProxyType({side: f"{side.capitalize()}Inlet" for side in SIDES}),
+            outlets=types.MappingProxyType({side: f"{side.capitalize()}Outlet" for side in SIDES}),
             inlet_velocity=self._inlet_velocity,
             outlet_pressure=outlet_pressure,
             degree=degree,
@@ -415,9 +403,7 @@ class FullCell:
         # takes come in through the terminal. The cell current therefore
         # leaves the solid there. On charge, the current enters the solid there
         positive = self._half_cells["positive"]
-        inflow = (
-            self._current if positive.couple.oxidation_on_discharge else -self._current
-        )
+        inflow = self._current if positive.couple.oxidation_on_discharge else -self._current
         models.append(
             BoundaryFlux(
                 f"{name}_terminal_current",
@@ -623,9 +609,7 @@ class FullCell:
         Returns:
             The conditions.
         """
-        conditions = [
-            DirichletBC(self._half_cells["negative"].phi_s, "NegativeTerminal", 0.0)
-        ]
+        conditions = [DirichletBC(self._half_cells["negative"].phi_s, "NegativeTerminal", 0.0)]
         if self._flow is not None:
             conditions.extend(self._flow.conditions())
         return conditions
@@ -658,13 +642,10 @@ class FullCell:
                 values[c] = cell.reservoir_concentration(ion)
             values[cell.phi_s] = cell.equilibrium_potential(discretization)
         if self._water is not None:
-            start = {
-                c.reservoir_concentration(WATER) for c in self._half_cells.values()
-            }
+            start = {c.reservoir_concentration(WATER) for c in self._half_cells.values()}
             if len(start) != 1:
                 raise ValueError(
-                    "Both sides must start with the same water concentration, got "
-                    f"{sorted(start)}."
+                    f"Both sides must start with the same water concentration, got {sorted(start)}."
                 )
         discretization.set(values)
         if self._flow is not None:
@@ -685,8 +666,7 @@ class FullCell:
         assemble = discretization.assemble_scalar
         f = self._functionals
         means = {
-            side: assemble(f[f"{side}_potential"]) / assemble(f[f"{side}_area"])
-            for side in SIDES
+            side: assemble(f[f"{side}_potential"]) / assemble(f[f"{side}_area"]) for side in SIDES
         }
         return means["positive"] - means["negative"]
 
@@ -728,9 +708,7 @@ class FullCell:
             The amount in mol, with that of the tank if the cell has tanks.
         """
         cell = self._half_cells[side]
-        amount = discretization.assemble_scalar(
-            self._functionals[f"{side}_amount_{ion}"]
-        )
+        amount = discretization.assemble_scalar(self._functionals[f"{side}_amount_{ion}"])
         if self._spec is not None and self._spec.tank_ratio is not None:
             tank = float(discretization.value(cell.inlet[ion]))
             amount += self.tank_volume(discretization, side) * tank

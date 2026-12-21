@@ -26,17 +26,11 @@ from mpi4py import MPI
 import sympy.physics.units as syu
 import ufl
 from sumfem import discrete, solvers, symbolic
-from sumfem.electrochemistry import (
-    Electrolyte,
-    FiberCorrelation,
-    Ion,
-    PorousElectrode,
-    RedoxCouple,
-    RedoxHalfCell,
-)
+from sumfem.electrochemistry import Electrolyte, FiberCorrelation, Ion, PorousElectrode, RedoxCouple
 from sumfem.symbolic.si import DENSITY, VISCOSITY, si_factor
 
 from rfbnics import meshes, parameters
+from rfbnics.cells import RedoxHalfCell
 from rfbnics.models import ChannelFeltForchheimerFlow, CreepingChannelFeltFlow
 from rfbnics.operation.galvanostatic import History, Mode, Schedule, Stage, Steps
 

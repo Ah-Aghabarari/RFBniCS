@@ -11,11 +11,9 @@ import dataclasses
 import typing
 
 import sympy
-
-from sumfem.symbolic import ExpressionOrDefault
-
 from sumfem.electrochemistry.materials import Electrolyte, RedoxCouple
 from sumfem.electrochemistry.models import MassTransfer
+from sumfem.symbolic import ExpressionOrDefault
 
 from rfbnics.models import DarcyFlow, ElectrodeFlow, FlowSetup
 

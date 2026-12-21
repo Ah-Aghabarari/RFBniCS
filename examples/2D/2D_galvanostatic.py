@@ -21,18 +21,12 @@ from mpi4py import MPI
 
 import sympy.physics.units as syu
 from sumfem import discrete, solvers, symbolic
-from sumfem.electrochemistry import (
-    Electrolyte,
-    FiberCorrelation,
-    Ion,
-    PorousElectrode,
-    RedoxCouple,
-    RedoxHalfCell,
-)
+from sumfem.electrochemistry import Electrolyte, FiberCorrelation, Ion, PorousElectrode, RedoxCouple
 from sumfem.models import BoundaryFlux, Darcy
 from sumfem.symbolic.si import DENSITY, VISCOSITY
 
 from rfbnics import meshes, parameters
+from rfbnics.cells import RedoxHalfCell
 from rfbnics.operation.galvanostatic import History, Mode, Schedule, Stage, Steps
 
 RESULTS = pathlib.Path(__file__).resolve().parents[2] / "results" / "galvanostatic"

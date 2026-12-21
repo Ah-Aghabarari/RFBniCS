@@ -17,8 +17,8 @@ import typing
 
 import sympy.physics.units as syu
 import ufl
-
 from sumfem.discrete import Discretization
+from sumfem.electrochemistry.materials import PorousElectrode
 from sumfem.error_handling import ComponentError
 from sumfem.models import BoundaryFlux, Darcy
 from sumfem.symbolic import (
@@ -30,8 +30,6 @@ from sumfem.symbolic import (
     Subdomain,
     value_at_defaults,
 )
-
-from sumfem.electrochemistry.materials import PorousElectrode
 
 __all__ = ["DarcyFlow", "ElectrodeFlow", "FlowSetup"]
 

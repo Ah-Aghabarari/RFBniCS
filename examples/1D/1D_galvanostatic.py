@@ -16,10 +16,11 @@ import pathlib
 from mpi4py import MPI
 
 from sumfem import discrete, solvers, symbolic
-from sumfem.electrochemistry import Electrolyte, Ion, PorousElectrode, RedoxCouple, RedoxHalfCell
+from sumfem.electrochemistry import Electrolyte, Ion, PorousElectrode, RedoxCouple
 from sumfem.symbolic.si import DENSITY, VISCOSITY
 
 from rfbnics import meshes, parameters
+from rfbnics.cells import RedoxHalfCell
 from rfbnics.operation.galvanostatic import History, Mode, Schedule, Stage, Steps
 
 RESULTS = pathlib.Path(__file__).resolve().parents[2] / "results" / "galvanostatic"

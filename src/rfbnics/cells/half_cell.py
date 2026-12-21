@@ -31,8 +31,26 @@ import numpy as np
 import sympy
 import sympy.physics.units as syu
 import ufl
-
 from sumfem.discrete import Discretization
+from sumfem.electrochemistry.materials import (
+    Electrolyte,
+    Ion,
+    PorousElectrode,
+    RedoxCouple,
+    Region,
+    SupportedElectrolyte,
+)
+from sumfem.electrochemistry.models import (
+    ButlerVolmer,
+    DiscontinuousNernstPlanck,
+    ElectrolyteConduction,
+    FiniteVolumeNernstPlanck,
+    HybridNernstPlanck,
+    IonTransport,
+    MassTransfer,
+    NernstPlanck,
+    TransientNernstPlanck,
+)
 from sumfem.error_handling import ComponentError
 from sumfem.models import (
     BoundaryConstraint,
@@ -56,26 +74,6 @@ from sumfem.symbolic import (
 )
 from sumfem.symbolic.elements import ElementSpec
 from sumfem.symbolic.si import CONCENTRATION
-
-from sumfem.electrochemistry.materials import (
-    Electrolyte,
-    Ion,
-    PorousElectrode,
-    RedoxCouple,
-    Region,
-    SupportedElectrolyte,
-)
-from sumfem.electrochemistry.models import (
-    ButlerVolmer,
-    DiscontinuousNernstPlanck,
-    ElectrolyteConduction,
-    FiniteVolumeNernstPlanck,
-    HybridNernstPlanck,
-    IonTransport,
-    MassTransfer,
-    NernstPlanck,
-    TransientNernstPlanck,
-)
 
 __all__ = [
     "DiscontinuousHalfCell",
@@ -459,13 +457,10 @@ class HalfCell(abc.ABC):
             raise ValueError("A proton flux through the membrane needs its markers.")
         if applied_voltage is not None and (collector is None or membrane is None):
             raise ValueError(
-                "An applied voltage needs the markers of the current collector and "
-                "the membrane."
+                "An applied voltage needs the markers of the current collector and the membrane."
             )
         if applied_voltage is not None and proton_flux:
-            raise ValueError(
-                "A potentiostatic cell has no given current for the protons to carry."
-            )
+            raise ValueError("A potentiostatic cell has no given current for the protons to carry.")
         if applied_voltage is not None and isinstance(current, ufl.core.expr.Expr):
             raise ValueError(
                 "A potentiostatic cell holds its voltage, so its current is not given."
@@ -483,9 +478,7 @@ class HalfCell(abc.ABC):
         if gauge and domain.tdim == 1:
             raise ValueError("The gauge is not yet available for 1D cells.")
         ions = tuple(electrolyte.ions.values())
-        _check_reservoir(
-            ions, reservoir, couple, isinstance(electrolyte, SupportedElectrolyte)
-        )
+        _check_reservoir(ions, reservoir, couple, isinstance(electrolyte, SupportedElectrolyte))
 
         self._domain = domain
         self._name = name
@@ -501,9 +494,7 @@ class HalfCell(abc.ABC):
             regions.append(("_channels", Region(tuple(channels))))
         self._regions = tuple(regions)
 
-        self._create_fields(
-            ions, reservoir, potential_degree, phi_s, phi_l, concentrations
-        )
+        self._create_fields(ions, reservoir, potential_degree, phi_s, phi_l, concentrations)
         self._electrolyte = electrolyte.with_concentrations(self._concentrations)
         self._create_parameters(reservoir, current, applied_voltage)
         self._reaction = self._create_reaction(kinetics, velocity, mass_transfer)
@@ -551,9 +542,7 @@ class HalfCell(abc.ABC):
         self._concentrations = types.MappingProxyType(
             {
                 ion.name: existing.get(ion.name)
-                or Field(
-                    f"c_{ion.name}", domain, species, unit=CONCENTRATION, scale=1e3
-                )
+                or Field(f"c_{ion.name}", domain, species, unit=CONCENTRATION, scale=1e3)
                 for ion in ions
                 if ion.name in reservoir
             }
@@ -741,18 +730,12 @@ class HalfCell(abc.ABC):
         self._gauge = None
         if self._membrane is not None and galvanostatic:
             models.append(
-                BoundaryFlux(
-                    f"{name}_membrane_current", self._phi_l, -inflow, self._membrane
-                )
+                BoundaryFlux(f"{name}_membrane_current", self._phi_l, -inflow, self._membrane)
             )
         if self._membrane is not None and galvanostatic and gauge:
             domain = self._domain
-            membrane = Subdomain(
-                f"{name}_membrane", domain, domain.tdim - 1, self._membrane
-            )
-            self._gauge = Field(
-                f"{name}_gauge", membrane, "Real", unit=syu.ampere / syu.m**2
-            )
+            membrane = Subdomain(f"{name}_membrane", domain, domain.tdim - 1, self._membrane)
+            self._gauge = Field(f"{name}_gauge", membrane, "Real", unit=syu.ampere / syu.m**2)
             models.append(
                 BoundaryConstraint(
                     f"{name}_gauge",
@@ -809,9 +792,7 @@ class HalfCell(abc.ABC):
         """
 
     @abc.abstractmethod
-    def _create_transports(
-        self, velocity: ufl.core.expr.Expr | None
-    ) -> dict[str, IonTransport]:
+    def _create_transports(self, velocity: ufl.core.expr.Expr | None) -> dict[str, IonTransport]:
         """Create the transport of every transported ion.
 
         The cell wraps each transport in a
@@ -883,9 +864,9 @@ class HalfCell(abc.ABC):
             functionals["membrane_potential"] = self._phi_l * ds_membrane
         couple, e = self._couple, self._electrolyte
         dx = domain.dx(*self._electrode.markers)
-        ratio = self.reservoir_concentration(
-            couple.oxidized
-        ) / self.reservoir_concentration(couple.reduced)
+        ratio = self.reservoir_concentration(couple.oxidized) / self.reservoir_concentration(
+            couple.reduced
+        )
         thermal = e.R * e.T / (couple.electrons * e.F)
         functionals["electrode_volume"] = 1.0 * dx
         functionals["faradaic_current"] = self._reaction.source() * dx
@@ -899,10 +880,7 @@ class HalfCell(abc.ABC):
         ):
             c = self._concentrations[ion]
             functionals[f"amount_{role}"] = sum(
-                (
-                    region.storage * c * domain.dx(*region.markers)
-                    for _, region in self._regions
-                ),
+                (region.storage * c * domain.dx(*region.markers) for _, region in self._regions),
                 start=ufl.Form([]),
             )
         return types.MappingProxyType(functionals)
@@ -1055,9 +1033,7 @@ class HalfCell(abc.ABC):
         assemble = discretization.assemble_scalar
         f = self._functionals
         values[self._phi_s] = 0.0
-        values[self._phi_l] = -assemble(f["formal_potential"]) / assemble(
-            f["electrode_volume"]
-        )
+        values[self._phi_l] = -assemble(f["formal_potential"]) / assemble(f["electrode_volume"])
         discretization.set(values)
 
     def _check_boundaries(self, what: str) -> None:
@@ -1146,9 +1122,7 @@ class HalfCell(abc.ABC):
             ValueError: For a cell without collector or membrane markers.
         """
         self._check_boundaries("voltage")
-        return self.collector_potential(discretization) - self.membrane_potential(
-            discretization
-        )
+        return self.collector_potential(discretization) - self.membrane_potential(discretization)
 
     def current_density(self, discretization: Discretization) -> float:
         """The current density through the membrane, positive on discharge.
@@ -1283,9 +1257,7 @@ class RedoxHalfCell(HalfCell):
         """
         return ("Lagrange", self._concentration_degree)
 
-    def _create_transports(
-        self, velocity: ufl.core.expr.Expr | None
-    ) -> dict[str, IonTransport]:
+    def _create_transports(self, velocity: ufl.core.expr.Expr | None) -> dict[str, IonTransport]:
         """Create a Nernst-Planck transport of every ion over all regions.
 
         Args:
@@ -1313,8 +1285,7 @@ class RedoxHalfCell(HalfCell):
             A Dirichlet condition for each transported ion.
         """
         return [
-            DirichletBC(c, markers, self._inlet[ion])
-            for ion, c in self._concentrations.items()
+            DirichletBC(c, markers, self._inlet[ion]) for ion, c in self._concentrations.items()
         ]
 
 
@@ -1413,8 +1384,7 @@ class FiniteVolumeHalfCell(HalfCell):
         _check_facet_inlet(inlet, options)
         if set(walls) & set(inlet):
             raise ValueError(
-                f"The walls {sorted(set(walls) & set(inlet))} are on the inlet, "
-                "which has a value."
+                f"The walls {sorted(set(walls) & set(inlet))} are on the inlet, which has a value."
             )
         self._inlet_markers = inlet
         self._walls = walls
@@ -1451,9 +1421,7 @@ class FiniteVolumeHalfCell(HalfCell):
             }
         )
 
-    def _create_transports(
-        self, velocity: ufl.core.expr.Expr | None
-    ) -> dict[str, IonTransport]:
+    def _create_transports(self, velocity: ufl.core.expr.Expr | None) -> dict[str, IonTransport]:
         """Create the finite volume transport of every ion over all regions.
 
         Args:
@@ -1569,9 +1537,7 @@ class HybridFiniteVolumeHalfCell(HalfCell):
         # The Crouzeix-Raviart element of the facet unknowns needs simplices
         cell = domain.ufl_cell()
         if not cell.is_simplex:
-            raise ComponentError(
-                f"The hybrid cell needs simplices, got {cell.cellname} cells."
-            )
+            raise ComponentError(f"The hybrid cell needs simplices, got {cell.cellname} cells.")
         inlet = tuple(inlet)
         _check_facet_inlet(inlet, options)
         self._inlet_markers = inlet
@@ -1606,9 +1572,7 @@ class HybridFiniteVolumeHalfCell(HalfCell):
             }
         )
 
-    def _create_transports(
-        self, velocity: ufl.core.expr.Expr | None
-    ) -> dict[str, IonTransport]:
+    def _create_transports(self, velocity: ufl.core.expr.Expr | None) -> dict[str, IonTransport]:
         """Create the hybrid finite volume transport of every ion over all regions.
 
         Args:
@@ -1829,9 +1793,7 @@ class DiscontinuousHalfCell(HalfCell):
             doc="Penalty constant of the facets of the concentrations",
         )
 
-    def _create_transports(
-        self, velocity: ufl.core.expr.Expr | None
-    ) -> dict[str, IonTransport]:
+    def _create_transports(self, velocity: ufl.core.expr.Expr | None) -> dict[str, IonTransport]:
         """Create the discontinuous Galerkin transport of every ion.
 
         Args:
@@ -1930,9 +1892,7 @@ class DiscontinuousHalfCell(HalfCell):
         return models
 
 
-def _check_facet_inlet(
-    inlet: tuple[str, ...], options: typing.Mapping[str, typing.Any]
-) -> None:
+def _check_facet_inlet(inlet: tuple[str, ...], options: typing.Mapping[str, typing.Any]) -> None:
     """Check the inlet of a cell whose inlet values enter on the facets.
 
     Args:
@@ -1996,6 +1956,4 @@ def _check_reservoir(
         )
     for ion in couple.species:
         if ion not in reservoir:
-            raise ValueError(
-                f"The ion {ion!r} of the reaction needs a reservoir concentration."
-            )
+            raise ValueError(f"The ion {ion!r} of the reaction needs a reservoir concentration.")
