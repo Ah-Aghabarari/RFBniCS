@@ -39,15 +39,6 @@
 # density $i_0$ and the equilibrium potential $E_{\text{eq}}$ are evaluated at
 # the inlet concentrations.
 #
-# ## The electrode
-#
-# We adopt the problem of Wang et al. The electrode has the thickness $W$,
-# from the current collector at $x = 0$ to the membrane at $x = W$, and the
-# height $L$. The applied current density $j$, which charges the electrode,
-# enters the solid at the current collector and leaves the electrolyte at the
-# membrane; the other boundaries carry no current. The potentials are then
-# determined up to a common constant, which drops out of $\eta$.
-#
 # We import the relevant packages:
 
 # + tags=["hide-input"]
@@ -69,6 +60,15 @@ from rfbnics import meshes
 
 # -
 
+# ## The electrode
+#
+# We adopt the problem of Wang et al. The electrode has the thickness $W$,
+# from the current collector at $x = 0$ to the membrane at $x = W$, and the
+# height $L$. The applied current density $j$, which charges the electrode,
+# enters the solid at the current collector and leaves the electrolyte at the
+# membrane; the other boundaries carry no current. The potentials are then
+# determined up to a common constant, which drops out of $\eta$.
+#
 # ## The parameters
 #
 # The parameters of Wang et al., Table II of the paper, each with its unit, in
@@ -91,8 +91,6 @@ PARAMETERS = {
     "current_density": (-400.0, "A/m^2"),
 }
 
-for name, (value, unit) in PARAMETERS.items():
-    print(f"{name:26s} {value:10.5g} {unit}")
 p = {name: value for name, (value, _) in PARAMETERS.items()}
 # -
 
