@@ -28,7 +28,6 @@ __all__ = [
     "Mode",
     "Schedule",
     "Stage",
-    "Steps",
 ]
 
 
@@ -129,19 +128,6 @@ class Schedule:
         for stage, end in reversed(tuple(zip(self.stages, self.ends, strict=True))):
             current = ufl.conditional(ufl.lt(middle, end), stage.mode.sign * magnitude, current)
         return current
-
-
-@dataclasses.dataclass(frozen=True)
-class Steps:
-    """Time steps of one size.
-
-    Attributes:
-        count: The number of steps.
-        size: The size of each step, in s.
-    """
-
-    count: int
-    size: float
 
 
 class HistoryRow(typing.TypedDict):

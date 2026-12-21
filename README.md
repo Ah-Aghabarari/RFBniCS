@@ -63,7 +63,7 @@ The 1D model represents transport and electrochemistry through the thickness of 
 Run the galvanostatic example with:
 
 ```bash
-python examples/1D/1D_galvanostatic.py
+python examples/1D_galvanostatic.py
 ```
 
 ### 2D model
@@ -73,7 +73,7 @@ The 2D model additionally resolves electrolyte transport along the flow directio
 Run the galvanostatic example with:
 
 ```bash
-python examples/2D/2D_galvanostatic.py
+python examples/2D_galvanostatic.py
 ```
 
 ### 3D model
@@ -89,7 +89,7 @@ python examples/3D/mesh_3d.py
 Then run the simulation:
 
 ```bash
-python examples/3D/3D_galvanostatic.py
+python examples/3D_galvanostatic.py
 ```
 
 ## Verification and comparison cases

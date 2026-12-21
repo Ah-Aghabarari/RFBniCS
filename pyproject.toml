@@ -28,9 +28,6 @@ test = [
 demos = ["pyvista"]
 dev = ["pdbpp", "ipython", "mypy", "ruff"]
 
-[tool.setuptools.package-data]
-rfbnics = ["parameters/*/*.toml"]
-
 [tool.pytest.ini_options]
 addopts = ["--import-mode=importlib"]
 testpaths = ["tests"]
