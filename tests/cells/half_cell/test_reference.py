@@ -99,7 +99,7 @@ def test_2d_residual_matches_rfbnics(reference):
     viscosity, density = reference.fluid(domain)
     electrode = reference.electrode(domain)
     p = Field("p", domain, ("Lagrange", 1), unit=syu.pascal)
-    flow = Darcy("darcy", p, electrode.permeability(), viscosity)
+    flow = Darcy("darcy", p, electrode.medium.permeability, viscosity)
     cell = reference.half_cell(
         domain,
         electrode,
@@ -142,7 +142,7 @@ def test_2d_pressure_matches_rfbnics(reference):
     electrode = reference.electrode(domain)
     p = Field("p", domain, ("Lagrange", 1), unit=syu.pascal)
     inflow = Parameter("u_in", domain, default=1e-7, unit=syu.m / syu.second)
-    model = Darcy("darcy", p, electrode.permeability(), viscosity) + BoundaryFlux(
+    model = Darcy("darcy", p, electrode.medium.permeability, viscosity) + BoundaryFlux(
         "inflow", p, inflow, ("Inlet",)
     )
     disc = discretize(

@@ -1,9 +1,12 @@
-# A carbon felt, the porous electrode of a vanadium half-cell. The entries are
-# the arguments of sumfem's PorousElectrode.
+# A carbon felt, the porous electrode of a vanadium half-cell: the conductivity
+# of its fibers and its specific area, and in [medium] the felt as a porous
+# medium of fibers.
 
-porosity = 0.94
 conductivity = { value = 3402.1, unit = "S/m" }
 specific_area = { value = 2.3e4, unit = "1/m" }
+
+[medium]
+porosity = 0.94
 fiber_diameter = { value = 0.5, unit = "um" }
 kozeny_carman_constant = 5.55
 pore_length = { value = 100.0, unit = "um" }

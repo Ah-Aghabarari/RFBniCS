@@ -26,11 +26,13 @@ from mpi4py import MPI
 import sympy.physics.units as syu
 import ufl
 from sumfem import discrete, solvers, symbolic
-from sumfem.electrochemistry import Electrolyte, FiberCorrelation, Ion, PorousElectrode, RedoxCouple
+from sumfem.electrochemistry import Electrolyte, FiberCorrelation, Ion
+from sumfem.models import FibrousMedium
 from sumfem.symbolic.si import DENSITY, VISCOSITY, si_factor
 
 from rfbnics import meshes, parameters
 from rfbnics.cells import RedoxHalfCell
+from rfbnics.materials import PorousElectrode, RedoxCouple
 from rfbnics.models import ChannelFeltForchheimerFlow, CreepingChannelFeltFlow
 from rfbnics.operation.galvanostatic import History, Mode, Schedule, Stage, Steps
 
@@ -140,13 +142,19 @@ def main() -> None:
     )
     ions = [Ion(ion["name"], ion["charge"], ion["diffusivity"]) for ion in electrolyte_data["ions"]]
     electrolyte = Electrolyte("electrolyte", domain, ions, density=density, viscosity=viscosity)
-    electrode = PorousElectrode("electrode", domain, MARKERS, **felt_data)
+    medium = FibrousMedium("electrode", domain, MARKERS, **felt_data["medium"])
+    electrode = PorousElectrode(
+        "electrode",
+        medium,
+        conductivity=felt_data["conductivity"],
+        specific_area=felt_data["specific_area"],
+    )
     couple = RedoxCouple(**couple_data)
     reservoir = electrolyte_data["composition"]
     channels = meshes.CHANNELS
     inlet_velocity = INLET_VELOCITY
     # The pressure drop of Darcy flow at the inlet velocity across the felt
-    resistance = float(symbolic.value_at_defaults(viscosity / electrode.permeability()))
+    resistance = float(symbolic.value_at_defaults(viscosity / medium.permeability))
     pressure_scale = resistance * inlet_velocity * FELT.width * si_factor(syu.millimeter)
     # The flow: Taylor-Hood elements; first the creeping flow, which is linear,
     # then the flow itself from it. The electrolyte enters the inlet with a
@@ -162,7 +170,7 @@ def main() -> None:
         u,
         p,
         electrode.porosity,
-        electrode.permeability(),
+        medium.permeability,
         viscosity,
         felt,
         channels,
@@ -172,8 +180,8 @@ def main() -> None:
         u,
         p,
         electrode.porosity,
-        electrode.permeability(),
-        electrode.forchheimer(),
+        medium.permeability,
+        medium.forchheimer,
         viscosity,
         density,
         felt,

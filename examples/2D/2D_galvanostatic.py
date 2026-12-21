@@ -21,12 +21,13 @@ from mpi4py import MPI
 
 import sympy.physics.units as syu
 from sumfem import discrete, solvers, symbolic
-from sumfem.electrochemistry import Electrolyte, FiberCorrelation, Ion, PorousElectrode, RedoxCouple
-from sumfem.models import BoundaryFlux, Darcy
+from sumfem.electrochemistry import Electrolyte, FiberCorrelation, Ion
+from sumfem.models import BoundaryFlux, Darcy, FibrousMedium
 from sumfem.symbolic.si import DENSITY, VISCOSITY
 
 from rfbnics import meshes, parameters
 from rfbnics.cells import RedoxHalfCell
+from rfbnics.materials import PorousElectrode, RedoxCouple
 from rfbnics.operation.galvanostatic import History, Mode, Schedule, Stage, Steps
 
 RESULTS = pathlib.Path(__file__).resolve().parents[2] / "results" / "galvanostatic"
@@ -111,12 +112,18 @@ def main() -> None:
     )
     ions = [Ion(ion["name"], ion["charge"], ion["diffusivity"]) for ion in electrolyte_data["ions"]]
     electrolyte = Electrolyte("electrolyte", domain, ions, density=density, viscosity=viscosity)
-    electrode = PorousElectrode("electrode", domain, MARKERS, **felt_data)
+    medium = FibrousMedium("electrode", domain, MARKERS, **felt_data["medium"])
+    electrode = PorousElectrode(
+        "electrode",
+        medium,
+        conductivity=felt_data["conductivity"],
+        specific_area=felt_data["specific_area"],
+    )
     couple = RedoxCouple(**couple_data)
     reservoir = electrolyte_data["composition"]
     # Darcy flow through the felt, from a uniform inflow to a fixed outlet pressure
     p = symbolic.Field("p", domain, ("Lagrange", 1), unit=syu.pascal)
-    darcy = Darcy("darcy", p, electrode.permeability(), viscosity)
+    darcy = Darcy("darcy", p, medium.permeability, viscosity)
     inflow = symbolic.Parameter(
         "flow.inlet_velocity",
         domain,

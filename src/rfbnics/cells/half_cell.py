@@ -32,14 +32,7 @@ import sympy
 import sympy.physics.units as syu
 import ufl
 from sumfem.discrete import Discretization
-from sumfem.electrochemistry.materials import (
-    Electrolyte,
-    Ion,
-    PorousElectrode,
-    RedoxCouple,
-    Region,
-    SupportedElectrolyte,
-)
+from sumfem.electrochemistry.materials import Electrolyte, Ion, Region, SupportedElectrolyte
 from sumfem.electrochemistry.models import (
     ButlerVolmer,
     DiscontinuousNernstPlanck,
@@ -56,6 +49,7 @@ from sumfem.models import (
     BoundaryConstraint,
     BoundaryFlux,
     Conduction,
+    FibrousMedium,
     InteriorSymmetry,
     NitscheSymmetry,
     Outflow,
@@ -74,6 +68,8 @@ from sumfem.symbolic import (
 )
 from sumfem.symbolic.elements import ElementSpec
 from sumfem.symbolic.si import CONCENTRATION
+
+from rfbnics.materials import PorousElectrode, RedoxCouple
 
 __all__ = [
     "DiscontinuousHalfCell",
@@ -116,7 +112,7 @@ class HalfCell(abc.ABC):
 
     - :math:`\sigma_\text{eff}`, the effective conductivity of the solid,
       :meth:`PorousElectrode.effective_conductivity
-      <sumfem.electrochemistry.PorousElectrode.effective_conductivity>`;
+      <rfbnics.materials.PorousElectrode.effective_conductivity>`;
     - :math:`\mathbf{i}_l`, the current density of the electrolyte,
       :eq:`electrolyte-current`;
     - :math:`\mathbf{N}_k`, the Nernst-Planck flux of the ion of charge
@@ -670,11 +666,15 @@ class HalfCell(abc.ABC):
             couple.reduced,
             couple.oxidized,
         )
+        # Only fibers give a fiber diameter; a mass transfer that needs one
+        # otherwise takes the reaction's own parameter
+        medium = self._electrode.medium
+        fiber_diameter = medium.fiber_diameter if isinstance(medium, FibrousMedium) else None
         return kinetics(
             *arguments,
             mass_transfer=mass_transfer,
             velocity=velocity,
-            fiber_diameter=self._electrode.fiber_diameter,
+            fiber_diameter=fiber_diameter,
             **common,
         )
 

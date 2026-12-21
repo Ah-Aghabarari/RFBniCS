@@ -21,19 +21,15 @@ import numpy as np
 import pytest
 import ufl
 from sumfem.discrete import MeshData
-from sumfem.electrochemistry import (
-    Electrolyte,
-    Ion,
-    PorousElectrode,
-    RedoxCouple,
-    SupportedElectrolyte,
-)
+from sumfem.electrochemistry import Electrolyte, Ion, SupportedElectrolyte
+from sumfem.models import FibrousMedium
 from sumfem.solvers import BDF
 from sumfem.symbolic import Domain, Parameter, build_system
 from sumfem.symbolic.si import DENSITY, VISCOSITY
 
 from rfbnics import meshes, parameters
 from rfbnics.cells import HalfCell, RedoxHalfCell
+from rfbnics.materials import PorousElectrode, RedoxCouple
 
 W = 2.5e-3
 """Width of the electrode in the examples, in m."""
@@ -338,8 +334,13 @@ COUPLE = RedoxCouple(**parameters.load("couples/vanadium_negative"))
 
 def electrode(domain: Domain, markers: tuple[str, ...] = ()) -> PorousElectrode:
     """The porous electrode of the examples."""
+    felt = parameters.load("electrodes/carbon_felt")
+    medium = FibrousMedium("electrode", domain, markers, **felt["medium"])
     return PorousElectrode(
-        "electrode", domain, markers, **parameters.load("electrodes/carbon_felt")
+        "electrode",
+        medium,
+        conductivity=felt["conductivity"],
+        specific_area=felt["specific_area"],
     )
 
 

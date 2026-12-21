@@ -1,7 +1,5 @@
 """The RFBniCS models: units, structure, schedules and post-processing."""
 
-import dataclasses
-
 from mpi4py import MPI
 
 import dolfinx.fem
@@ -16,7 +14,6 @@ from sumfem.electrochemistry import (
     FiberCorrelation,
     NernstButlerVolmer,
     PowerLawMassTransfer,
-    RedoxCouple,
     SupportedElectrolyte,
 )
 from sumfem.models import (
@@ -31,6 +28,7 @@ from sumfem.symbolic import Clock, Domain, Field, Parameter, build_system
 from sumfem.symbolic.si import CONCENTRATION
 
 from rfbnics.cells import DiscontinuousHalfCell, FiniteVolumeHalfCell, HalfCell, RedoxHalfCell
+from rfbnics.materials import RedoxCouple
 
 
 def test_half_cells_have_consistent_units(reference):
@@ -59,7 +57,7 @@ def test_half_cells_have_consistent_units(reference):
     electrode = reference.electrode(rect)
     p = Field("p", rect, ("Lagrange", 1), unit=syu.pascal)
     inflow = Parameter("u_in", rect, default=1e-7, unit=syu.m / syu.second)
-    darcy = Darcy("darcy", p, electrode.permeability(), viscosity)
+    darcy = Darcy("darcy", p, electrode.medium.permeability, viscosity)
     reference.assert_consistent(darcy + BoundaryFlux("inflow", p, inflow, ("Inlet",)))
     cell = reference.half_cell(
         rect,
@@ -89,8 +87,8 @@ def test_half_cells_have_consistent_units(reference):
         u,
         p,
         electrode.porosity,
-        electrode.permeability(),
-        electrode.forchheimer(),
+        electrode.medium.permeability,
+        electrode.medium.forchheimer,
         viscosity,
         density,
         markers=("Electrode",),
@@ -121,7 +119,7 @@ def test_shared_parameters_are_used_as_given(reference):
     viscosity, density = reference.fluid(rect)
     p = Field("p", rect, ("Lagrange", 1), unit=syu.pascal)
     electrode = reference.electrode(rect)
-    darcy = Darcy("darcy", p, electrode.permeability(), viscosity)
+    darcy = Darcy("darcy", p, electrode.medium.permeability, viscosity)
     current = Parameter("j", rect, default=0.5, unit=syu.ampere / syu.m**2)
     cell = reference.half_cell(
         rect,
@@ -269,13 +267,7 @@ def test_the_reacting_ions_need_a_reservoir(reference):
     with pytest.raises(ValueError, match="needs a reservoir"):
         reference.half_cell(
             domain,
-            couple=dataclasses.replace(
-                reference.COUPLE,
-                reduced="SO4",
-                oxidized="HSO4",
-                reactants=None,
-                products=None,
-            ),
+            couple=reference.COUPLE.reconstruct(reduced="SO4", oxidized="HSO4"),
         )
 
 

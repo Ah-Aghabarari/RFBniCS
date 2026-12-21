@@ -11,10 +11,11 @@ import dataclasses
 import typing
 
 import sympy
-from sumfem.electrochemistry.materials import Electrolyte, RedoxCouple
+from sumfem.electrochemistry.materials import Electrolyte
 from sumfem.electrochemistry.models import MassTransfer
 from sumfem.symbolic import ExpressionOrDefault
 
+from rfbnics.materials import RedoxCouple
 from rfbnics.models import DarcyFlow, ElectrodeFlow, FlowSetup
 
 __all__ = ["FlowSpec", "HalfCellSpec", "MembraneSpec"]

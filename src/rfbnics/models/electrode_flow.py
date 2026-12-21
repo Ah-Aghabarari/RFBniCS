@@ -18,7 +18,6 @@ import typing
 import sympy.physics.units as syu
 import ufl
 from sumfem.discrete import Discretization
-from sumfem.electrochemistry.materials import PorousElectrode
 from sumfem.error_handling import ComponentError
 from sumfem.models import BoundaryFlux, Darcy
 from sumfem.symbolic import (
@@ -30,6 +29,8 @@ from sumfem.symbolic import (
     Subdomain,
     value_at_defaults,
 )
+
+from rfbnics.materials import PorousElectrode
 
 __all__ = ["DarcyFlow", "ElectrodeFlow", "FlowSetup"]
 
@@ -169,7 +170,7 @@ class DarcyFlow(ElectrodeFlow):
     :attr:`ElectrodeFlow.pressure`. In each electrode it follows
     :class:`~sumfem.models.Darcy` flow, ``"<name>_<side>_darcy"``, with the
     Kozeny-Carman permeability of its fibers,
-    :meth:`PorousElectrode.permeability`, and the viscosity of its
+    :attr:`~sumfem.models.PorousMedium.permeability`, and the viscosity of its
     electrolyte.
 
     The electrolyte enters each electrode at its inlet at the inlet
@@ -200,7 +201,7 @@ class DarcyFlow(ElectrodeFlow):
                     setup.viscosities["negative"]
                     * setup.inlet_velocity
                     * setup.domain.length_scale
-                    / negative.permeability()
+                    / negative.medium.permeability
                 )
             )
         except ComponentError:
@@ -216,7 +217,7 @@ class DarcyFlow(ElectrodeFlow):
             side: Darcy(
                 f"{setup.name}_{side}_darcy",
                 self._pressure,
-                electrode.permeability(),
+                electrode.medium.permeability,
                 setup.viscosities[side],
                 markers=electrode.markers,
             )

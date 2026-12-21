@@ -93,12 +93,13 @@ import pyvista
 import sympy.physics.units as syu
 import ufl
 from sumfem import discrete, solvers, symbolic
-from sumfem.electrochemistry import Electrolyte, FiberCorrelation, Ion, PorousElectrode, RedoxCouple
-from sumfem.models import BoundaryFlux, Darcy
+from sumfem.electrochemistry import Electrolyte, FiberCorrelation, Ion
+from sumfem.models import BoundaryFlux, Darcy, FibrousMedium
 from sumfem.plotting import gather_grid
 from sumfem.post_processing import function_range
 
 from rfbnics.cells import FiniteVolumeHalfCell, HalfCell, RedoxHalfCell
+from rfbnics.materials import PorousElectrode, RedoxCouple
 
 # -
 
@@ -140,15 +141,19 @@ domain = symbolic.Domain.from_mesh("cell", rectangle, length_scale=width)
 # RFBniCS {footcite}`Aghabarari2026` uses a diameter far below that range,
 # which we keep in a comment:
 
-electrode = PorousElectrode(
+felt = FibrousMedium(
     "electrode",
     domain,
     porosity=0.94,
-    conductivity=3402.1 * syu.siemens / syu.m,
-    specific_area=2.3e4 / syu.m,
     fiber_diameter=8.0 * syu.micrometer,  # RFBniCS: 0.5 micrometre
     kozeny_carman_constant=5.55,
     pore_length=100.0 * syu.micrometer,
+)
+electrode = PorousElectrode(
+    "electrode",
+    felt,
+    conductivity=3402.1 * syu.siemens / syu.m,
+    specific_area=2.3e4 / syu.m,
 )
 
 # ## The flow
@@ -198,9 +203,7 @@ outlet_pressure = symbolic.Parameter(
 # this expression of parameters at their defaults:
 
 # +
-pressure_drop = symbolic.value_at_defaults(
-    viscosity * inlet_velocity * height / electrode.permeability()
-)
+pressure_drop = symbolic.value_at_defaults(viscosity * inlet_velocity * height / felt.permeability)
 p = symbolic.Field("p", domain, ("Lagrange", 1), unit=syu.pascal, scale=pressure_drop)
 # -
 
@@ -209,7 +212,7 @@ p = symbolic.Field("p", domain, ("Lagrange", 1), unit=syu.pascal, scale=pressure
 # check the system for units and solve it in dimensionless form, see
 # {ref}`units-scaling`:
 
-darcy = Darcy("darcy", p, electrode.permeability(), viscosity)
+darcy = Darcy("darcy", p, felt.permeability, viscosity)
 flow = darcy + BoundaryFlux("inflow", p, inlet_velocity, ("Inlet",))
 flow_system = symbolic.build_system(flow, check_units=True, factorize_equations=True)
 outlet = symbolic.DirichletBC(p, "Outlet", outlet_pressure)
@@ -326,7 +329,7 @@ reaction = cell.reaction
 reynolds_number = mass_transfer.reynolds_number(reaction)
 reynolds = disc.assemble_scalar(reynolds_number * domain.dx()) / area
 d_V2 = float(disc.value(cell.electrolyte.diffusivity("V2")))
-d_fiber = float(disc.value(electrode.fiber_diameter))
+d_fiber = float(disc.value(felt.fiber_diameter))
 (k_V2, _) = reaction.mass_transfer_coefficients()
 sherwood = disc.assemble_scalar(k_V2 * domain.dx()) / area * d_fiber / d_V2
 peclet = v_in * height / d_V2

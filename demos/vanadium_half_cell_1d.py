@@ -125,9 +125,11 @@ import matplotlib.pyplot as plt
 import numpy as np
 import sympy.physics.units as syu
 from sumfem import discrete, solvers, symbolic
-from sumfem.electrochemistry import Electrolyte, Ion, PorousElectrode, RedoxCouple
+from sumfem.electrochemistry import Electrolyte, Ion
+from sumfem.models import FibrousMedium
 
 from rfbnics.cells import RedoxHalfCell
+from rfbnics.materials import PorousElectrode, RedoxCouple
 
 # -
 
@@ -160,21 +162,27 @@ domain = symbolic.Domain.from_mesh("cell", interval, length_scale=width)
 
 # The porous electrode, which fills the interval, is a carbon felt, a mat
 # of carbon fibers. We give its porosity, its specific area, the
-# conductivity of its fibers and their diameter, see
-# {py:class}`PorousElectrode <sumfem.electrochemistry.PorousElectrode>`.
+# conductivity of its fibers and their diameter. The felt is a
+# {py:class}`FibrousMedium <sumfem.models.FibrousMedium>`, and the electrode, a
+# {py:class}`PorousElectrode <rfbnics.materials.PorousElectrode>`, adds the
+# conductivity and the specific area.
 # The specific area is given independently of the diameter. The diameter,
 # the Kozeny-Carman constant and the pore length of Ergun's drag matter only
 # with flow, so they do not change this solution:
 
-electrode = PorousElectrode(
+felt = FibrousMedium(
     "electrode",
     domain,
     porosity=0.94,
-    conductivity=3402.1 * syu.siemens / syu.m,
-    specific_area=2.3e4 / syu.m,
     fiber_diameter=8.0 * syu.micrometer,
     kozeny_carman_constant=5.55,
     pore_length=100.0 * syu.micrometer,
+)
+electrode = PorousElectrode(
+    "electrode",
+    felt,
+    conductivity=3402.1 * syu.siemens / syu.m,
+    specific_area=2.3e4 / syu.m,
 )
 
 
@@ -239,7 +247,7 @@ electrolyte = Electrolyte("electrolyte", domain, ions)
 # ## The reaction and the half-cell
 #
 # (vanadium-half-cell-couple)=
-# A {py:class}`RedoxCouple <sumfem.electrochemistry.RedoxCouple>` gives the
+# A {py:class}`RedoxCouple <rfbnics.materials.RedoxCouple>` gives the
 # reaction $\mathrm{V^{2+} \rightleftharpoons V^{3+} + e^-}$ of
 # {eq}`half-cell-kinetics`. It names the reduced ion, $\mathrm{V^{2+}}$, the
 # oxidized ion, $\mathrm{V^{3+}}$, and the number of electrons, which the

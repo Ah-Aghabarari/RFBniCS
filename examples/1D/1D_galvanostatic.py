@@ -16,11 +16,13 @@ import pathlib
 from mpi4py import MPI
 
 from sumfem import discrete, solvers, symbolic
-from sumfem.electrochemistry import Electrolyte, Ion, PorousElectrode, RedoxCouple
+from sumfem.electrochemistry import Electrolyte, Ion
+from sumfem.models import FibrousMedium
 from sumfem.symbolic.si import DENSITY, VISCOSITY
 
 from rfbnics import meshes, parameters
 from rfbnics.cells import RedoxHalfCell
+from rfbnics.materials import PorousElectrode, RedoxCouple
 from rfbnics.operation.galvanostatic import History, Mode, Schedule, Stage, Steps
 
 RESULTS = pathlib.Path(__file__).resolve().parents[2] / "results" / "galvanostatic"
@@ -95,7 +97,13 @@ def main() -> None:
     )
     ions = [Ion(ion["name"], ion["charge"], ion["diffusivity"]) for ion in electrolyte_data["ions"]]
     electrolyte = Electrolyte("electrolyte", domain, ions, density=density, viscosity=viscosity)
-    electrode = PorousElectrode("electrode", domain, MARKERS, **felt_data)
+    medium = FibrousMedium("electrode", domain, MARKERS, **felt_data["medium"])
+    electrode = PorousElectrode(
+        "electrode",
+        medium,
+        conductivity=felt_data["conductivity"],
+        specific_area=felt_data["specific_area"],
+    )
     couple = RedoxCouple(**couple_data)
     reservoir = electrolyte_data["composition"]
     clock = symbolic.Clock(domain)
