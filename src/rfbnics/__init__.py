@@ -1,9 +1,9 @@
-"""Redox flow battery half-cells built on sumfem's models.
+"""Redox flow battery cells built on sumfem's models.
 
-The package holds the parts that the half-cells share:
-
-- :mod:`rfbnics.meshes`: the meshes of the half-cells, with their markers;
-- :mod:`rfbnics.models`: the laws of the half-cells, such as the flows of the
+- :mod:`rfbnics.cells`: half-cells and full cells, assembled from sumfem's
+  electrochemistry materials and models;
+- :mod:`rfbnics.meshes`: the meshes of the cells, with their markers;
+- :mod:`rfbnics.models`: the laws of the cells, such as the flows of the
   electrolyte;
 - :mod:`rfbnics.parameters`: the parameter files of the materials;
 - :mod:`rfbnics.units`: the units of the parameter files;
