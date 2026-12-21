@@ -11,7 +11,7 @@ data to the folder `results` of the working directory. Run one as a script, e.g.
 | 1 | — | schematic of a redox flow battery | no script |
 | 2 | — | schematics of the 1D, 2D and 3D domains | no script |
 | 3 | [`ucc_limit_approach.py`](ucc_limit_approach.py) | `ucc_limit_approach.png`, a profile per inlet velocity | ready |
-| 4 | [`ucc_wang_comparison.py`](ucc_wang_comparison.py) | `ucc_wang_comparison.png`, `ucc_wang_refinement.csv` | ready; Wang et al.'s curves need [`wang_et_al`](wang_et_al/README.md) first |
+| 4 | [`ucc_wang_comparison.py`](ucc_wang_comparison.py) | `ucc_wang_overpotential.pdf`, `ucc_wang_error.pdf`, `ucc_wang_runtime.pdf`, `ucc_wang_refinement.csv` | ready; Wang et al.'s curves need [`wang_et_al`](wang_et_al/README.md) first |
 | 5 | — | approach to the ESE limit | to do |
 | 6 | — | PyBaMM comparison, profiles | to do, from `comparisons/pybamm` |
 | 7 | — | PyBaMM comparison, error and runtime | to do |

@@ -20,8 +20,11 @@
 # at $x = 0$ to the membrane at $x = W$, and the height $L$, from the inlet at
 # $y = 0$ to the outlet at $y = L$. For each of several inlet velocities, the
 # full model runs to its steady state. We compare it with the reduced model of
-# the uniform-concentration charge-conservation (UCC) limit, in which the
-# concentrations stay at their inlet values, along the line $x = W/2$.
+# the uniform-concentration charge-conservation (UCC) limit along the line
+# $x = W/2$. In the UCC limit, the concentrations equal the inlet
+# concentrations throughout the felt, so only the two potentials are
+# unknowns. The UCC limit is verified against a reference ODE solution in
+# {doc}`ucc_wang_comparison`.
 #
 # We show how to:
 #
@@ -51,21 +54,26 @@
 # \end{aligned}
 # $$ (approach-half-cell)
 #
-# The terms of {eq}`approach-half-cell` are:
+# In {eq}`approach-half-cell`, $a$ is the specific area and $i_F$ the Faradaic
+# current density on it, positive for oxidation. The effective conductivity of
+# the solid, the effective diffusivities, the Nernst-Planck flux of diffusion,
+# migration and advection with the superficial velocity $\mathbf{v}$, the
+# current density of the electrolyte and the production by the reaction are:
 #
-# - $\sigma_{\text{eff}} = (1 - \varepsilon)^{3/2} \sigma$, the effective
-#   conductivity of the solid;
-# - $a$, the specific area, and $i_F$, the Faradaic current density on it,
-#   positive for oxidation;
-# - $\mathbf{N}_k = -D_k^{\text{eff}} \nabla c_k
-#   - z_k c_k D_k^{\text{eff}} F / (R T) \nabla \phi_l + \mathbf{v} c_k$,
-#   the Nernst-Planck flux of diffusion, migration and advection with the
-#   superficial velocity $\mathbf{v}$, with $D_k^{\text{eff}} =
-#   \varepsilon^{3/2} D_k$;
-# - $\mathbf{i}_l = F \sum_k z_k \mathbf{N}_k$, the current density of the
-#   electrolyte, to which advection adds nothing by electroneutrality;
-# - $s_{\mathrm{V^{2+}}} = -a i_F / F$ and $s_{\mathrm{V^{3+}}} = a i_F / F$,
-#   the production by the reaction, and zero for the other ions.
+# $$
+# \begin{aligned}
+#   \sigma_{\text{eff}} &= (1 - \varepsilon)^{3/2} \sigma, \\
+#   D_k^{\text{eff}} &= \varepsilon^{3/2} D_k, \\
+#   \mathbf{N}_k &= -D_k^{\text{eff}} \nabla c_k
+#     - \frac{z_k F}{R T} D_k^{\text{eff}} c_k \nabla \phi_l + \mathbf{v} c_k, \\
+#   \mathbf{i}_l &= F \sum_k z_k \mathbf{N}_k, \\
+#   s_{\mathrm{V^{2+}}} &= -\frac{a i_F}{F}, \\
+#   s_{\mathrm{V^{3+}}} &= \frac{a i_F}{F}.
+# \end{aligned}
+# $$ (approach-terms)
+#
+# Advection adds nothing to $\mathbf{i}_l$ by electroneutrality, and the other
+# ions are not produced.
 #
 # The reaction $\mathrm{V^{2+} \rightleftharpoons V^{3+} + e^-}$ proceeds at
 # the Butler-Volmer current density, with transfer coefficients of one half:
@@ -107,8 +115,9 @@
 # ## The UCC limit
 #
 # A fast flow replaces the electrolyte before the reaction changes it, so the
-# concentrations stay at their inlet values $c_k^{\text{in}}$ everywhere. Only
-# the charge balances remain, without the diffusion current:
+# concentrations equal the inlet concentrations $c_k^{\text{in}}$ everywhere
+# and are no longer unknowns. Only the charge balances remain, without the
+# diffusion current:
 #
 # $$
 # \begin{aligned}
