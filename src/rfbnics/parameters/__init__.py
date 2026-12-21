@@ -1,13 +1,8 @@
-"""Parameter files: the data of the materials of a half-cell, read from TOML.
+"""Parameter files: the data of a material, read from TOML.
 
 Each file describes one material, so that a material is defined once and
-shared by every case that uses it:
-
-- ``electrolytes/``: ``vanadium_sulfate``, ``iron_supported``;
-- ``electrodes/``: ``carbon_felt``, ``ftff_felt``;
-- ``couples/``: ``vanadium_negative``, ``iron``.
-
-A file writes a quantity as a table ``{value, unit}``, see
+shared by every case that uses it. A file writes a quantity as a table
+``{value, unit}``, see
 :mod:`rfbnics.units`; :func:`load` returns it as a sympy quantity, the value
 times its unit. Plain numbers and strings stay as they are. Where a file's
 entries are the arguments of a class, e.g. ``couples/vanadium_negative`` of
@@ -19,7 +14,6 @@ The geometry, the operating conditions and the discretization of a case are
 not materials, and are part of each demo.
 """
 
-import importlib.resources
 import pathlib
 import tomllib
 import typing
@@ -62,21 +56,16 @@ def _quantities(entry: _Read) -> Entry:
     return entry
 
 
-def load(name: str | pathlib.Path) -> Parameters:
+def load(path: str | pathlib.Path) -> Parameters:
     """Load a parameter file, with its quantities.
 
     Args:
-        name: A file of the package, e.g. ``"electrolytes/vanadium_sulfate"``,
-            or the path of a TOML file.
+        path: The path of the TOML file.
 
     Returns:
         The parameters, with each table ``{value, unit}`` as a sympy quantity.
     """
-    path = pathlib.Path(name)
-    if path.suffix == ".toml":
-        text = path.read_text(encoding="utf-8")
-    else:
-        text = importlib.resources.files(__package__).joinpath(f"{name}.toml").read_text()
+    text = pathlib.Path(path).read_text(encoding="utf-8")
     return typing.cast(Parameters, _quantities(tomllib.loads(text)))
 
 

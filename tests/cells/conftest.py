@@ -11,6 +11,7 @@ The tests use pytest's importlib import mode, so these are handed to tests
 through the ``reference`` fixture instead of being imported.
 """
 
+import pathlib
 import types
 
 from mpi4py import MPI
@@ -319,7 +320,10 @@ def darcy_velocity(marked: MeshData, p):
     return -_darcy_coefficient(marked.mesh) * ufl.grad(p)
 
 
-ELECTROLYTE = parameters.load("electrolytes/vanadium_sulfate")
+MATERIALS = pathlib.Path(__file__).resolve().parents[2] / "examples"
+"""The folder of the material files of the examples."""
+
+ELECTROLYTE = parameters.load(MATERIALS / "vanadium_sulfate.toml")
 """The electrolyte of the examples."""
 
 IONS = tuple(Ion(ion["name"], ion["charge"], ion["diffusivity"]) for ion in ELECTROLYTE["ions"])
@@ -328,13 +332,13 @@ IONS = tuple(Ion(ion["name"], ion["charge"], ion["diffusivity"]) for ion in ELEC
 RESERVOIR = ELECTROLYTE["composition"]
 """The concentrations of the reservoir of the examples."""
 
-COUPLE = RedoxCouple(**parameters.load("couples/vanadium_negative"))
+COUPLE = RedoxCouple(**parameters.load(MATERIALS / "vanadium_negative.toml"))
 """V2+ <-> V3+ + e- of the examples, oxidized on discharge."""
 
 
 def electrode(domain: Domain, markers: tuple[str, ...] = ()) -> PorousElectrode:
     """The porous electrode of the examples."""
-    felt = parameters.load("electrodes/carbon_felt")
+    felt = parameters.load(MATERIALS / "carbon_felt.toml")
     medium = FibrousMedium("electrode", domain, markers, **felt["medium"])
     return PorousElectrode(
         "electrode",

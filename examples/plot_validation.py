@@ -9,30 +9,32 @@ relative to RfbFoam.
 A sweep is drawn only if its overpotentials are those of RfbFoam's sweep;
 others, e.g. of a run with fewer voltages, are left out with a message.
 
-Usage: ``python3 comparisons/rfbfoam/plot_validation.py [--flow fast]
-[--output results/rfbfoam/validation/ftff_results.png]``.
+Usage: ``python3 examples/plot_validation.py [--flow fast] [--materials examples]
+[--results results/rfbfoam/validation] [--rfbfoam ../RfbFoam] [--output figure.png]``.
 """
 
 import argparse
-import os
 import pathlib
 
 import matplotlib
 import numpy as np
 import sympy.physics.units as syu
-from ftff_validation import INLET_VELOCITY, RESULTS, ROOT, VOLTAGES, load_reference
+from ftff_validation import INLET_VELOCITY, ROOT, VOLTAGES, load_reference
 from matplotlib.figure import Figure
 from sumfem.symbolic.si import to_si
 
 from rfbnics import parameters
 
 
-def load_sweeps(prefix: str, overpotentials: np.ndarray) -> dict[float, np.ndarray]:
+def load_sweeps(
+    results: pathlib.Path, prefix: str, overpotentials: np.ndarray
+) -> dict[float, np.ndarray]:
     """Load the sweeps of one geometry over the given overpotentials, by mesh size.
 
     Args:
-        prefix: The start of the file names in :data:`RESULTS`, e.g.
-            ``"ftff_section_2d_fv_fast"``, followed by ``_h<size>.csv``.
+        results: The folder of the sweeps.
+        prefix: The start of the file names, e.g. ``"ftff_section_2d_fv_fast"``,
+            followed by ``_h<size>.csv``.
         overpotentials: The overpotentials of the sweep, in V.
 
     Returns:
@@ -40,7 +42,7 @@ def load_sweeps(prefix: str, overpotentials: np.ndarray) -> dict[float, np.ndarr
         coarse to fine.
     """
     sweeps = {}
-    for path in RESULTS.glob(f"{prefix}_h*.csv"):
+    for path in results.glob(f"{prefix}_h*.csv"):
         eta, current = np.loadtxt(path, skiprows=1, ndmin=2, unpack=True)
         if eta.shape != overpotentials.shape or not np.allclose(eta, overpotentials):
             print(f"Left out {path.name}: its overpotentials are not those of the sweep")
@@ -120,23 +122,42 @@ def main() -> None:
     """Plot the results and write the figure."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--flow", choices=INLET_VELOCITY, default="fast")
-    parser.add_argument("--output", type=pathlib.Path, default=RESULTS / "ftff_results.png")
+    parser.add_argument(
+        "--materials", type=pathlib.Path, default=ROOT / "examples", help="folder of the materials"
+    )
+    parser.add_argument(
+        "--results",
+        type=pathlib.Path,
+        default=ROOT / "results" / "rfbfoam" / "validation",
+        help="folder of the polarization curves",
+    )
+    parser.add_argument(
+        "--rfbfoam",
+        type=pathlib.Path,
+        default=ROOT.parent / "RfbFoam",
+        help="checkout of RfbFoam, with the stored curves",
+    )
+    parser.add_argument(
+        "--output", type=pathlib.Path, help="the figure; ftff_results.png in the results folder"
+    )
     args = parser.parse_args()
 
-    formal_potential = to_si(parameters.load("couples/iron")["formal_potential"], syu.volt)
+    formal_potential = to_si(
+        parameters.load(args.materials / "iron.toml")["formal_potential"], syu.volt
+    )
     eta = np.array(VOLTAGES) - formal_potential
-    checkout = pathlib.Path(os.environ.get("RFBFOAM", ROOT.parent / "RfbFoam"))
     figure = plot(
         eta,
-        load_reference(checkout),
-        load_sweeps(f"ftff_section_2d_fv_{args.flow}", eta),
-        load_sweeps(f"ftff_cell_3d_fv_{args.flow}", eta),
+        load_reference(args.rfbfoam),
+        load_sweeps(args.results, f"ftff_section_2d_fv_{args.flow}", eta),
+        load_sweeps(args.results, f"ftff_cell_3d_fv_{args.flow}", eta),
         formal_potential,
         f"Polarization curves, inlet velocity {INLET_VELOCITY[args.flow]:g} m/s",
     )
-    args.output.parent.mkdir(parents=True, exist_ok=True)
-    figure.savefig(args.output, dpi=150)
-    print(args.output)
+    output = args.output or args.results / "ftff_results.png"
+    output.parent.mkdir(parents=True, exist_ok=True)
+    figure.savefig(output, dpi=150)
+    print(output)
 
 
 if __name__ == "__main__":
