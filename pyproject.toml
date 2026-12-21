@@ -13,8 +13,6 @@ license = { file = "LICENSE" }
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
-    # sumfem main, with the condensing simulation and the membrane wall of the
-    # gradient fit of supported electrolytes; it requires DOLFINx main
     "sumfem @ git+https://github.com/scientificcomputing/sumfem.git",
     "gmsh",
     "matplotlib",
@@ -25,8 +23,9 @@ dependencies = [
 [project.optional-dependencies]
 test = [
     "pytest",
-    "coverage",
+    "pytest-xdist",
 ]
+demos = ["pyvista"]
 dev = ["pdbpp", "ipython", "mypy", "ruff"]
 
 [tool.setuptools.package-data]
@@ -47,6 +46,12 @@ files = ["src", "tests"]
 src = ["src", "tests", "docs"]
 line-length = 100
 indent-width = 4
+# The scripts of RFBniCS 1.0 that are not ported yet
+extend-exclude = [
+    "comparisons/pybamm",
+    "comparisons/wang",
+    "comparisons/rfbfoam/rfbnics_ftff.py",
+]
 
 [tool.ruff.lint]
 select = [
