@@ -116,7 +116,7 @@ GEOMETRY = {
 }
 BOUNDARY_CONDITIONS = {
     "current_density": (-0.5, "A/m^2"),
-    "outlet_pressure": (3e5, "Pa"),
+    "outlet_pressure": (0.0, "Pa"),
 }
 p = values(GEOMETRY) | values(BOUNDARY_CONDITIONS)
 # -
