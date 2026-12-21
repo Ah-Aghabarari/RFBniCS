@@ -93,8 +93,8 @@ from rfbnics.operation.potentiostatic import SteadyState
 # which passes only protons. We compare the profiles along the line
 # $x = W/2$.
 #
-# The width is from {footcite}`MunozPerales2022`; the height and the
-# current density are chosen:
+# The width and the outlet pressure are from {footcite}`MunozPerales2022`; the
+# height and the current density are chosen:
 
 
 # +
