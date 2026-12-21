@@ -234,8 +234,8 @@ class HalfCell(abc.ABC):
     - with an outlet, ``"<name>_outflow_<ion>"``: the outlet condition,
       :class:`~sumfem.models.Outflow`;
     - with a proton flux, ``"<name>_proton_flux"``: the proton condition at
-      the membrane, a :class:`~sumfem.models.BoundaryFlux` of the ion
-      ``"H"``.
+      the membrane, a :class:`~sumfem.models.BoundaryFlux` of the ion that
+      carries the current.
 
     The potentials are continuous Lagrange elements in every subclass. Each
     subclass chooses two things:
@@ -291,9 +291,10 @@ class HalfCell(abc.ABC):
             ``None`` for a membrane that is a volume of the mesh, e.g. in a
             full cell.
         outlet: Facet markers of an outlet. Empty for none.
-        proton_flux: Carry the membrane current by protons, the ion ``"H"``,
-            through the membrane, the third condition of
-            :eq:`redox-half-cell-boundary`. Galvanostatic cells only.
+        proton_flux: The protons, e.g. ``"H"``, a transported ion that carries
+            the membrane current through the membrane, the third condition of
+            :eq:`redox-half-cell-boundary`, or ``None`` for none. Galvanostatic
+            cells only.
         current: The current density :math:`j` of a galvanostatic cell, in
             A/m^2 or with units, the default of the parameter
             ``"<name>.current"``. An expression is used as given instead,
@@ -430,7 +431,7 @@ class HalfCell(abc.ABC):
         collector: tuple[str, ...] | None = ("CurrentCollector",),
         membrane: tuple[str, ...] | None = ("Membrane",),
         outlet: tuple[str, ...] = (),
-        proton_flux: bool = False,
+        proton_flux: str | None = None,
         current: ExpressionOrDefault = 0.0,
         applied_voltage: ExpressionOrDefault = None,
         gauge: bool | None = None,
@@ -449,13 +450,18 @@ class HalfCell(abc.ABC):
                 "FiberCorrelation(), to limit them.",
                 stacklevel=3,
             )
-        if proton_flux and membrane is None:
+        if proton_flux is not None and membrane is None:
             raise ValueError("A proton flux through the membrane needs its markers.")
+        if proton_flux is not None and proton_flux not in reservoir:
+            raise ValueError(
+                f"The proton flux needs the protons {proton_flux!r} among the transported "
+                "ions, those of the reservoir."
+            )
         if applied_voltage is not None and (collector is None or membrane is None):
             raise ValueError(
                 "An applied voltage needs the markers of the current collector and the membrane."
             )
-        if applied_voltage is not None and proton_flux:
+        if applied_voltage is not None and proton_flux is not None:
             raise ValueError("A potentiostatic cell has no given current for the protons to carry.")
         if applied_voltage is not None and isinstance(current, ufl.core.expr.Expr):
             raise ValueError(
@@ -682,7 +688,7 @@ class HalfCell(abc.ABC):
         self,
         velocity: ufl.core.expr.Expr | None,
         outlet: tuple[str, ...],
-        proton_flux: bool,
+        proton_flux: str | None,
         gauge: bool,
     ) -> list[Residual]:
         """Create the models of the cell, listed in the class documentation.
@@ -690,7 +696,8 @@ class HalfCell(abc.ABC):
         Args:
             velocity: The superficial velocity, or ``None`` without flow.
             outlet: Facet markers of the outlet. Empty for none.
-            proton_flux: Carry the membrane current by protons.
+            proton_flux: The ion that carries the membrane current, or
+                ``None``.
             gauge: Fix the common constant of the potentials of a
                 galvanostatic cell with membrane markers.
 
@@ -771,13 +778,13 @@ class HalfCell(abc.ABC):
                 models.append(Outflow(f"{name}_outflow_{ion}", c, velocity, outlet))
         # The membrane passes the current as protons: their flux is the
         # current over their charge and Faraday's constant
-        if proton_flux:
+        if proton_flux is not None:
             assert self._membrane is not None
             models.append(
                 BoundaryFlux(
                     f"{name}_proton_flux",
-                    self._boundary_flux_field("H"),
-                    -inflow / (e["H"].charge * e.F),
+                    self._boundary_flux_field(proton_flux),
+                    -inflow / (e[proton_flux].charge * e.F),
                     self._membrane,
                 )
             )
@@ -1388,8 +1395,8 @@ class FiniteVolumeHalfCell(HalfCell):
     _outlet: tuple[str, ...]
     """Facet markers of the outlet."""
 
-    _proton_flux: bool
-    """Whether the membrane passes the current as a flux of protons."""
+    _proton_flux: str | None
+    """The protons that pass the membrane current, ``None`` for none."""
 
     def __init__(
         self,
@@ -1412,7 +1419,7 @@ class FiniteVolumeHalfCell(HalfCell):
         self._inlet_markers = inlet
         self._walls = walls
         self._outlet = tuple(options.get("outlet", ()))
-        self._proton_flux = bool(options.get("proton_flux", False))
+        self._proton_flux = options.get("proton_flux")
         super().__init__(domain, electrolyte, reservoir, couple, electrode, **options)
 
     def _concentration_element(self) -> ElementSpec:
@@ -1475,7 +1482,7 @@ class FiniteVolumeHalfCell(HalfCell):
             Returns:
                 The facet markers of the walls.
             """
-            crosses = self._proton_flux and ion == "H"
+            crosses = ion == self._proton_flux
             if isinstance(e, SupportedElectrolyte) and not crosses:
                 return walls + membrane
             return walls
@@ -1931,7 +1938,7 @@ def _check_facet_inlet(inlet: tuple[str, ...], options: typing.Mapping[str, typi
             "which the flow brings in the reservoir's electrolyte."
         )
     membrane = options.get("membrane", ("Membrane",)) or ()
-    if options.get("proton_flux") and set(membrane) & set(inlet):
+    if options.get("proton_flux") is not None and set(membrane) & set(inlet):
         raise ValueError(
             "A proton flux through the membrane and an inlet on it give the "
             "protons two conditions there."

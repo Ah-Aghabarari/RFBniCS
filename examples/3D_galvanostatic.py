@@ -220,7 +220,7 @@ def main() -> None:
         velocity=u,
         mass_transfer=FiberCorrelation(),
         outlet=("Outlet",),
-        proton_flux=True,
+        proton_flux="H",
         current=SCHEDULE.create_current_density(domain, clock),
     )
     inlet = cell.inlet_conditions("Inlet")

@@ -122,7 +122,7 @@ def test_the_membrane_is_a_wall_of_the_fit_of_ions_that_do_not_cross_it(referenc
         walls=("Walls",),
         ions=reference.IONS[:4],
         conductivity=500.0 * syu.siemens / syu.m,
-        proton_flux=True,
+        proton_flux="H",
     )
     dilute = reference.half_cell(domain, cls=FiniteVolumeHalfCell, walls=("Walls",))
     assert membrane | walls <= fit_markers(supported, "V2")
@@ -153,7 +153,7 @@ def test_the_options_of_discontinuous_concentrations(reference):
             line, cls=FiniteVolumeHalfCell, inlet=("Membrane",), walls=("Membrane",)
         )
     with pytest.raises(ValueError, match="two conditions"):
-        reference.half_cell(line, cls=FiniteVolumeHalfCell, inlet=("Membrane",), proton_flux=True)
+        reference.half_cell(line, cls=FiniteVolumeHalfCell, inlet=("Membrane",), proton_flux="H")
     for cls, element in (
         (FiniteVolumeHalfCell, ("DG", 1)),
         (DiscontinuousHalfCell, ("DG", 0)),
@@ -217,7 +217,7 @@ def test_the_options_of_the_hybrid_cell(reference):
         mass_transfer=FiberCorrelation(),
         outlet=("Outlet",),
         inlet=("Inlet",),
-        proton_flux=True,
+        proton_flux="H",
     )
     facets = cell.facet_concentrations
     assert set(facets) == set(cell.concentrations)
