@@ -642,13 +642,15 @@ class FullCell:
             ValueError: If the sides start with different water
                 concentrations. One water field holds one value.
         """
-        values: dict[str | ufl.Coefficient, float] = {self._phi_l: 0.0}
+        values: dict[str | ufl.Coefficient, typing.Any] = {self._phi_l: 0.0}
         for cell in self._half_cells.values():
             for ion, c in cell.concentrations.items():
-                values[c] = cell.reservoir_concentration(ion)
+                values[c] = cell.reservoir_value(ion, discretization)
             values[cell.phi_s] = cell.equilibrium_potential(discretization)
         if self._water is not None:
-            start = {c.reservoir_concentration(WATER) for c in self._half_cells.values()}
+            start = {
+                float(discretization.value(_tank(c, WATER))) for c in self._half_cells.values()
+            }
             if len(start) != 1:
                 raise ValueError(
                     f"Both sides must start with the same water concentration, got {sorted(start)}."
@@ -716,7 +718,7 @@ class FullCell:
         cell = self._half_cells[side]
         amount = discretization.assemble_scalar(self._functionals[f"{side}_amount_{ion}"])
         if self._spec is not None and self._spec.tank_ratio is not None:
-            tank = float(discretization.value(cell.inlet[ion]))
+            tank = float(discretization.value(_tank(cell, ion)))
             amount += self.tank_volume(discretization, side) * tank
         return amount
 
@@ -785,8 +787,24 @@ class FullCell:
             volume = self.tank_volume(discretization, side)
             area = assemble(self._functionals[f"{side}_inlet_area"])
             for ion in cell.concentrations:
-                tank = float(value(cell.inlet[ion]))
+                tank = float(value(_tank(cell, ion)))
                 outflow = assemble(self._functionals[f"{side}_outflow_{ion}"])
                 inflow = velocity * area * tank
-                updates[cell.inlet[ion]] = tank + dt * (outflow - inflow) / volume
+                updates[_tank(cell, ion)] = tank + dt * (outflow - inflow) / volume
         discretization.set(updates)
+
+
+def _tank(cell: RedoxHalfCell, ion: str) -> Parameter:
+    """Return the concentration of an ion in a side's tank.
+
+    Args:
+        cell: The half-cell of the side.
+        ion: The name of a transported ion of the side.
+
+    Returns:
+        The reservoir parameter of the half-cell, ``"<side>.c0_<ion>"``,
+        which the full cell creates from the numbers of its specifications.
+    """
+    tank = cell.inlet[ion]
+    assert isinstance(tank, Parameter)
+    return tank

@@ -267,7 +267,7 @@ def test_a_closed_discontinuous_cell_conserves_vanadium(reference, cls):
         ion: disc.assemble_scalar(porosity * cell.concentrations[ion] * domain.dx())
         for ion in ("V2", "V3")
     }
-    reservoir = {ion: cell.reservoir_concentration(ion) for ion in ("V2", "V3")}
+    reservoir = {ion: cell.reservoir_concentration(ion, disc) for ion in ("V2", "V3")}
     volume = disc.assemble_scalar(porosity * domain.dx())
     membrane = disc.assemble_scalar(1.0 * domain.ds("Membrane"))
     F = float(disc.value(cell.electrolyte.F))
@@ -301,7 +301,7 @@ def test_a_uniform_state_stays_uniform_in_a_flow_with_divergence(reference, cls)
     )
     for ion, c in cell.concentrations.items():
         low, high = function_range(disc.function(c))
-        reservoir = cell.reservoir_concentration(ion)
+        reservoir = cell.reservoir_concentration(ion, disc)
         assert low == pytest.approx(reservoir, rel=1e-9)
         assert high == pytest.approx(reservoir, rel=1e-9)
 

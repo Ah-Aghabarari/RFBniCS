@@ -121,6 +121,7 @@ def test_shared_parameters_are_used_as_given(reference):
     electrode = reference.electrode(rect)
     darcy = Darcy("darcy", p, electrode.medium.permeability, viscosity)
     current = Parameter("j", rect, default=0.5, unit=syu.ampere / syu.m**2)
+    tank = Parameter("tank_V2", rect, default=300.0, unit=CONCENTRATION)
     cell = reference.half_cell(
         rect,
         electrode,
@@ -129,6 +130,7 @@ def test_shared_parameters_are_used_as_given(reference):
         density=density,
         viscosity=viscosity,
         current=current,
+        reservoir={**reference.RESERVOIR, "V2": tank},
     )
     parameters = build_system(cell.model + darcy).parameters
     assert parameters["electrolyte.viscosity"] is viscosity
@@ -136,6 +138,20 @@ def test_shared_parameters_are_used_as_given(reference):
     assert "darcy.viscosity" not in parameters
     assert cell.current is current and parameters["j"] is current
     assert "cell.current" not in parameters
+    assert cell.inlet["V2"] is tank
+
+
+def test_the_equilibrium_potential_follows_the_reservoir(reference):
+    """Nernst's potential and the reservoir concentrations take the values set
+    on the discretization, e.g. by a tank, not those the cell was built with."""
+    cell, disc, _ = create_simulation(reference, reference.interval(num_cells=10))
+    before = cell.equilibrium_potential(disc)
+    doubled = 2.0 * cell.reservoir_concentration("V3", disc)
+    disc.set({cell.inlet["V3"]: doubled})
+    assert cell.reservoir_concentration("V3", disc) == pytest.approx(doubled)
+    P = reference.PARAMETERS
+    shift = P["R"] * P["T"] / P["F"] * np.log(2.0)
+    assert cell.equilibrium_potential(disc) - before == pytest.approx(shift, rel=1e-6)
 
 
 def test_a_half_cell_builds_the_kinetics_it_is_given(reference):
