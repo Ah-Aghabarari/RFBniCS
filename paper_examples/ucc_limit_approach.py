@@ -14,110 +14,37 @@
 
 # # Approaching the uniform-concentration limit with the inlet velocity
 #
-# We charge the negative half-cell of a vanadium redox flow battery in two
-# dimensions, at a constant current density, with the electrolyte flowing
-# through the felt. The felt has the thickness $W$, from the current collector
-# at $x = 0$ to the membrane at $x = W$, and the height $L$, from the inlet at
-# $y = 0$ to the outlet at $y = L$. For each of several inlet velocities, the
-# full model runs to its steady state. We compare it with the reduced model of
-# the uniform-concentration charge-conservation (UCC) limit along the line
-# $x = W/2$. In the UCC limit, the concentrations equal the inlet
-# concentrations throughout the felt, so only the two potentials are
-# unknowns. The UCC limit is verified against a reference ODE solution in
-# {doc}`ucc_wang_comparison`.
+# We compare the steady states of the half-cell at several inlet velocities
+# with the uniform-concentration charge-conservation (UCC) limit, which is
+# verified against a reference ODE solution in {doc}`ucc_wang_comparison`. The
+# result is Fig. 3 of the RFBniCS paper {footcite}`Aghabarari2026`, see its
+# Section IV.A.
 #
-# We show how to:
+# ## The model
 #
-# - Build the half-cell with Darcy flow from a table of parameters
-# - Run it to its steady state with growing time steps
-# - Solve the charge balances of the UCC limit at the inlet concentrations
-#
-# The result is Fig. 3 of the RFBniCS paper {footcite}`Aghabarari2026`, with
-# the parameters of its Table I, several from {footcite}`MunozPerales2022`.
-#
-# ## The full model
-#
-# The felt, of porosity $\varepsilon$, holds two phases that overlap
-# everywhere: the solid, of potential $\phi_s$, and the electrolyte in its
-# pores, of potential $\phi_l$. The electrolyte holds the ions
-# $\mathrm{V^{2+}}$, $\mathrm{V^{3+}}$, $\mathrm{H^+}$, $\mathrm{HSO_4^-}$ and
-# $\mathrm{SO_4^{2-}}$, of concentrations $c_k$ and charge numbers $z_k$.
-# Charge is conserved in both phases, and each ion but sulfate is stored,
-# transported and produced; sulfate follows from electroneutrality:
+# The electrolyte holds the ions $\mathrm{V^{2+}}$, $\mathrm{V^{3+}}$,
+# $\mathrm{H^+}$, $\mathrm{HSO_4^-}$ and $\mathrm{SO_4^{2-}}$, of
+# concentrations $c_k$ and charge numbers $z_k$. Each ion but sulfate is
+# conserved, and charge is conserved in the electrolyte and in the solid, Eq.
+# (26) of the paper:
 #
 # $$
 # \begin{aligned}
-#   -\nabla \cdot (\sigma_{\text{eff}} \nabla \phi_s) &= -a i_F, \\
-#   \nabla \cdot \mathbf{i}_l &= a i_F, \\
 #   \varepsilon \frac{\partial c_k}{\partial t} + \nabla \cdot \mathbf{N}_k &= s_k, \\
+#   \nabla \cdot \mathbf{i}_l &= a i_F, \\
+#   -\nabla \cdot (\sigma_{\text{eff}} \nabla \phi_s) &= -a i_F, \\
 #   \sum_k z_k c_k &= 0.
 # \end{aligned}
 # $$ (approach-half-cell)
 #
-# In {eq}`approach-half-cell`, $a$ is the specific area and $i_F$ the Faradaic
-# current density on it, positive for oxidation. The effective conductivity of
-# the solid, the effective diffusivities, the Nernst-Planck flux of diffusion,
-# migration and advection with the superficial velocity $\mathbf{v}$, the
-# current density of the electrolyte and the production by the reaction are:
+# The Nernst-Planck fluxes $\mathbf{N}_k$ carry the ions with the Darcy
+# velocity of Eq. (23) of the paper, and the Butler-Volmer current density
+# $i_F$ depends on the surface concentrations, set by the mass transfer to the
+# fibers {footcite}`Krishnamurthy2011`.
 #
-# $$
-# \begin{aligned}
-#   \sigma_{\text{eff}} &= (1 - \varepsilon)^{3/2} \sigma, \\
-#   D_k^{\text{eff}} &= \varepsilon^{3/2} D_k, \\
-#   \mathbf{N}_k &= -D_k^{\text{eff}} \nabla c_k
-#     - \frac{z_k F}{R T} D_k^{\text{eff}} c_k \nabla \phi_l + \mathbf{v} c_k, \\
-#   \mathbf{i}_l &= F \sum_k z_k \mathbf{N}_k, \\
-#   s_{\mathrm{V^{2+}}} &= -\frac{a i_F}{F}, \\
-#   s_{\mathrm{V^{3+}}} &= \frac{a i_F}{F}.
-# \end{aligned}
-# $$ (approach-terms)
-#
-# Advection adds nothing to $\mathbf{i}_l$ by electroneutrality, and the other
-# ions are not produced.
-#
-# The reaction $\mathrm{V^{2+} \rightleftharpoons V^{3+} + e^-}$ proceeds at
-# the Butler-Volmer current density, with transfer coefficients of one half:
-#
-# $$
-# \begin{aligned}
-#   i_F &= F k_0 \sqrt{c_{\mathrm{V^{2+}}} c_{\mathrm{V^{3+}}}}
-#     \left( \frac{c^{\text{surf}}_{\mathrm{V^{2+}}}}{c_{\mathrm{V^{2+}}}}
-#     e^{F \eta / (2 R T)}
-#     - \frac{c^{\text{surf}}_{\mathrm{V^{3+}}}}{c_{\mathrm{V^{3+}}}}
-#     e^{-F \eta / (2 R T)} \right), \\
-#   \eta &= \phi_s - \phi_l - E_{\text{eq}}, \\
-#   E_{\text{eq}} &= E_0 - \frac{R T}{F}
-#     \ln \frac{c_{\mathrm{V^{2+}}}}{c_{\mathrm{V^{3+}}}}.
-# \end{aligned}
-# $$ (approach-kinetics)
-#
-# The standard rate constant is $k_0$ and the formal potential $E_0$. The
-# surface concentrations $c^{\text{surf}}$ differ from the bulk ones by the
-# mass transfer to the fibers, of a coefficient that grows with the velocity
-# {footcite}`Krishnamurthy2011`.
-#
-# The flow follows Darcy's law in the felt of permeability $K$, with the
-# electrolyte's viscosity $\mu$:
-#
-# $$
-# \begin{aligned}
-#   \mathbf{v} &= -\frac{K}{\mu} \nabla p, \\
-#   \nabla \cdot \mathbf{v} &= 0.
-# \end{aligned}
-# $$ (approach-darcy)
-#
-# The electrolyte enters the inlet at the velocity $v_{\text{in}}$ with the
-# inlet concentrations, and leaves the outlet at a fixed pressure. The current
-# density $j$, negative on charge, enters the solid at the current collector
-# and leaves the electrolyte at the membrane, which passes only protons. Their
-# flux there carries the current.
-#
-# ## The UCC limit
-#
-# A fast flow replaces the electrolyte before the reaction changes it, so the
-# concentrations equal the inlet concentrations $c_k^{\text{in}}$ everywhere
-# and are no longer unknowns. Only the charge balances remain, without the
-# diffusion current:
+# In the UCC limit, the concentrations equal the inlet concentrations
+# throughout the felt and are no longer unknowns. Only the charge balances
+# remain, Eq. (43) of the paper:
 #
 # $$
 # \begin{aligned}
@@ -126,30 +53,13 @@
 # \end{aligned}
 # $$ (approach-ucc)
 #
-# The effective ionic conductivity follows from the inlet concentrations:
-#
-# $$
-# \begin{aligned}
-#   \kappa_{\text{eff}} &= \frac{F^2}{R T}
-#     \sum_k z_k^2 D_k^{\text{eff}} c_k^{\text{in}}.
-# \end{aligned}
-# $$ (approach-conductivity)
-#
-# The surface concentrations equal the inlet ones, so {eq}`approach-kinetics`
-# takes the hyperbolic-sine form at the inlet's exchange current density and
-# equilibrium potential:
-#
-# $$
-# \begin{aligned}
-#   i_F &= 2 i_0 \sinh\left(\frac{F \eta}{2 R T}\right), \\
-#   i_0 &= F k_0 \sqrt{c^{\text{in}}_{\mathrm{V^{2+}}} c^{\text{in}}_{\mathrm{V^{3+}}}}.
-# \end{aligned}
-# $$ (approach-ucc-kinetics)
+# Here $i_F = 2 i_0 \sinh(F \eta / (2 R T))$, and the effective ionic
+# conductivity $\kappa_{\text{eff}}$, the exchange current density $i_0$ and
+# the equilibrium potential are evaluated at the inlet concentrations.
 #
 # We import the relevant packages:
 
 # + tags=["hide-input"]
-import dataclasses
 import pathlib
 
 import dolfinx.fem
