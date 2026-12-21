@@ -18,7 +18,8 @@ from mpi4py import MPI
 import sympy.physics.units as syu
 import ufl
 from sumfem import discrete, symbolic
-from sumfem.electrochemistry import HalfCell
+
+from rfbnics.cells import HalfCell
 
 __all__ = [
     "FIELDNAMES",
