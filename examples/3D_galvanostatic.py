@@ -14,7 +14,7 @@ membrane area to the collector area. The materials are the parameter files
 The default cell size keeps the LU factors of the flow in memory; for meshes
 of 0.05 to 0.1 mm, ``--out-of-core-flow`` keeps them on disk.
 
-Usage: ``python3 examples/3D/3D_galvanostatic.py [--size 0.2] [--out-of-core-flow]``.
+Usage: ``python3 examples/3D_galvanostatic.py [--size 0.2] [--out-of-core-flow]``.
 """
 
 import argparse
@@ -23,6 +23,7 @@ import pathlib
 
 from mpi4py import MPI
 
+import numpy as np
 import sympy.physics.units as syu
 import ufl
 from sumfem import discrete, solvers, symbolic
@@ -34,10 +35,10 @@ from rfbnics import meshes, parameters
 from rfbnics.cells import RedoxHalfCell
 from rfbnics.materials import PorousElectrode, RedoxCouple
 from rfbnics.models import ChannelFeltForchheimerFlow, CreepingChannelFeltFlow
-from rfbnics.operation.galvanostatic import History, Mode, Schedule, Stage, Steps
+from rfbnics.operation.galvanostatic import History, Mode, Schedule, Stage
 
-RESULTS = pathlib.Path(__file__).resolve().parents[2] / "results" / "galvanostatic"
-"""The folder of the results."""
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+"""The repository, whose folders are the defaults of the options."""
 
 FELT = meshes.SlottedFelt(
     width=15.0,
@@ -60,18 +61,22 @@ SCHEDULE = Schedule(
 """Charge, rest and discharge, with their durations in s, at a current density
 of a magnitude in A/m^2."""
 
-STEPS = (
-    Steps(20, 0.1),
-    Steps(10, 1.0),
-    Steps(10, 10.0),
-    Steps(5, 0.1),
-    Steps(5, 1.0),
-    Steps(10, 10.0),
-    Steps(20, 0.1),
-    Steps(10, 1.0),
-    Steps(10, 10.0),
+TIMES = np.unique(
+    np.concatenate(
+        (
+            np.linspace(0.0, 2.0, 21),  # charge: steps of 0.1 s
+            np.linspace(2.0, 12.0, 11),  # 1 s
+            np.linspace(12.0, 112.0, 11),  # 10 s
+            np.linspace(112.0, 112.5, 6),  # rest: 0.1 s
+            np.linspace(112.5, 117.5, 6),  # 1 s
+            np.linspace(117.5, 217.5, 11),  # 10 s
+            np.linspace(217.5, 219.5, 21),  # discharge: 0.1 s
+            np.linspace(219.5, 229.5, 11),  # 1 s
+            np.linspace(229.5, 329.5, 11),  # 10 s
+        )
+    )
 )
-"""The time steps, in s, growing after each switch of the schedule."""
+"""The times of the steps, in s, with steps growing after each switch of the schedule."""
 
 INLET_VELOCITY = 1e-7
 """The velocity into the inlet slot, along x, in m/s."""
@@ -104,6 +109,15 @@ def main() -> None:
         action="store_true",
         help="keep the LU factors of the flow on disk, in MUMPS_OOC_TMPDIR",
     )
+    parser.add_argument(
+        "--materials", type=pathlib.Path, default=ROOT / "examples", help="folder of the materials"
+    )
+    parser.add_argument(
+        "--results",
+        type=pathlib.Path,
+        default=ROOT / "results" / "galvanostatic",
+        help="folder of the voltage history",
+    )
     args = parser.parse_args()
 
     marked, domain = meshes.create_mesh(
@@ -118,9 +132,9 @@ def main() -> None:
         cells = mesh.topology.index_map(mesh.topology.dim).size_global
         print(f"Cells: {cells}", flush=True)
     # The materials: the electrolyte, the felt and the redox couple
-    electrolyte_data = parameters.load("electrolytes/vanadium_sulfate")
-    felt_data = parameters.load("electrodes/carbon_felt")
-    couple_data = parameters.load("couples/vanadium_negative")
+    electrolyte_data = parameters.load(args.materials / "vanadium_sulfate.toml")
+    felt_data = parameters.load(args.materials / "carbon_felt.toml")
+    couple_data = parameters.load(args.materials / "vanadium_negative.toml")
     if MPI.COMM_WORLD.rank == 0:
         for title, data in (
             ("Electrolyte", electrolyte_data),
@@ -229,10 +243,10 @@ def main() -> None:
         petsc_options=SOLVER,
     )
     history = History(disc, cell, clock, SCHEDULE)
-    for steps in STEPS:
-        disc.set({clock.dt: steps.size})
-        simulation.run(num_steps=steps.count, callback=history)
-    history.write(RESULTS / f"3D_transient_h{args.size:g}_voltage_history.csv")
+    for dt in np.diff(TIMES):
+        disc.set({clock.dt: dt})
+        simulation.run(num_steps=1, callback=history)
+    history.write(args.results / f"3D_transient_h{args.size:g}_voltage_history.csv")
 
 
 if __name__ == "__main__":

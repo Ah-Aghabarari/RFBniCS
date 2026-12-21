@@ -7,7 +7,7 @@ leaves through the membrane. The materials are the parameter files
 ``electrolytes/vanadium_sulfate``, ``electrodes/carbon_felt`` and
 ``couples/vanadium_negative``.
 
-Usage: ``python3 examples/1D/1D_galvanostatic.py [--cells 250]``.
+Usage: ``python3 examples/1D_galvanostatic.py [--cells 250]``.
 """
 
 import argparse
@@ -15,6 +15,7 @@ import pathlib
 
 from mpi4py import MPI
 
+import numpy as np
 from sumfem import discrete, solvers, symbolic
 from sumfem.electrochemistry import Electrolyte, Ion
 from sumfem.models import FibrousMedium
@@ -23,10 +24,10 @@ from sumfem.symbolic.si import DENSITY, VISCOSITY
 from rfbnics import meshes, parameters
 from rfbnics.cells import RedoxHalfCell
 from rfbnics.materials import PorousElectrode, RedoxCouple
-from rfbnics.operation.galvanostatic import History, Mode, Schedule, Stage, Steps
+from rfbnics.operation.galvanostatic import History, Mode, Schedule, Stage
 
-RESULTS = pathlib.Path(__file__).resolve().parents[2] / "results" / "galvanostatic"
-"""The folder of the results."""
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+"""The repository, whose folders are the defaults of the options."""
 
 WIDTH = 2.5e-3
 """The thickness of the felt, in m."""
@@ -41,18 +42,22 @@ SCHEDULE = Schedule(
 """Charge, rest and discharge, with their durations in s, at a current density
 of a magnitude in A/m^2."""
 
-STEPS = (
-    Steps(20, 0.1),
-    Steps(10, 1.0),
-    Steps(10, 10.0),
-    Steps(5, 0.1),
-    Steps(10, 1.0),
-    Steps(20, 2.0),
-    Steps(20, 0.1),
-    Steps(10, 1.0),
-    Steps(10, 10.0),
+TIMES = np.unique(
+    np.concatenate(
+        (
+            np.linspace(0.0, 2.0, 21),  # charge: steps of 0.1 s
+            np.linspace(2.0, 12.0, 11),  # 1 s
+            np.linspace(12.0, 112.0, 11),  # 10 s
+            np.linspace(112.0, 112.5, 6),  # rest: 0.1 s
+            np.linspace(112.5, 122.5, 11),  # 1 s
+            np.linspace(122.5, 162.5, 21),  # 2 s
+            np.linspace(162.5, 164.5, 21),  # discharge: 0.1 s
+            np.linspace(164.5, 174.5, 11),  # 1 s
+            np.linspace(174.5, 274.5, 11),  # 10 s
+        )
+    )
 )
-"""The time steps, in s, growing after each switch of the schedule."""
+"""The times of the steps, in s, with steps growing after each switch of the schedule."""
 
 SOLVER = {
     "snes_linesearch_type": "bt",
@@ -68,14 +73,23 @@ def main() -> None:
     """Charge, rest and discharge the half-cell, and write its voltage history."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--cells", type=int, default=250, help="number of cells")
+    parser.add_argument(
+        "--materials", type=pathlib.Path, default=ROOT / "examples", help="folder of the materials"
+    )
+    parser.add_argument(
+        "--results",
+        type=pathlib.Path,
+        default=ROOT / "results" / "galvanostatic",
+        help="folder of the voltage history",
+    )
     args = parser.parse_args()
 
     marked = meshes.create_interval(args.cells, WIDTH)
     domain = symbolic.Domain.from_mesh("cell", marked.mesh)
     # The materials: the electrolyte, the felt and the redox couple
-    electrolyte_data = parameters.load("electrolytes/vanadium_sulfate")
-    felt_data = parameters.load("electrodes/carbon_felt")
-    couple_data = parameters.load("couples/vanadium_negative")
+    electrolyte_data = parameters.load(args.materials / "vanadium_sulfate.toml")
+    felt_data = parameters.load(args.materials / "carbon_felt.toml")
+    couple_data = parameters.load(args.materials / "vanadium_negative.toml")
     if MPI.COMM_WORLD.rank == 0:
         for title, data in (
             ("Electrolyte", electrolyte_data),
@@ -131,10 +145,10 @@ def main() -> None:
         petsc_options=SOLVER,
     )
     history = History(disc, cell, clock, SCHEDULE)
-    for steps in STEPS:
-        disc.set({clock.dt: steps.size})
-        simulation.run(num_steps=steps.count, callback=history)
-    history.write(RESULTS / "1D_transient_voltage_history.csv")
+    for dt in np.diff(TIMES):
+        disc.set({clock.dt: dt})
+        simulation.run(num_steps=1, callback=history)
+    history.write(args.results / "1D_transient_voltage_history.csv")
 
 
 if __name__ == "__main__":

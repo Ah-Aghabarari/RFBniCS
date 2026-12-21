@@ -1,13 +1,12 @@
 """Plot the voltage histories of the galvanostatic examples against RFBniCS 1.0's.
 
-The figure reads the histories that the scripts of ``examples/1D``,
-``examples/2D`` and ``examples/3D`` write, and RFBniCS 1.0's 1D and 2D
-histories in ``results/rfbnics-1.0``; RFBniCS 1.0 wrote no 3D history. It
+The figure reads the histories that the galvanostatic examples write, and
+RFBniCS 1.0's 1D and 2D histories; RFBniCS 1.0 wrote no 3D history. It
 has one panel per dimension, and prints the largest difference to RFBniCS
 1.0 in 1D and 2D.
 
-Usage: ``python3 examples/plot_voltage_histories.py
-[--output results/galvanostatic/voltage_histories.png]``.
+Usage: ``python3 examples/plot_voltage_histories.py [--results results/galvanostatic]
+[--reference results/rfbnics-1.0] [--output figure.png]``.
 """
 
 import argparse
@@ -18,11 +17,7 @@ import numpy as np
 from matplotlib.figure import Figure
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-RESULTS = ROOT / "results" / "galvanostatic"
-"""The folder of the results."""
-
-RFBNICS_1 = ROOT / "results" / "rfbnics-1.0"
-"""The voltage histories of RFBniCS 1.0's examples."""
+"""The repository, whose folders are the defaults of the options."""
 
 
 def load(path: pathlib.Path) -> tuple[np.ndarray, np.ndarray]:
@@ -71,30 +66,47 @@ def plot(panels: dict[str, dict[str, tuple[np.ndarray, np.ndarray]]]) -> Figure:
 def main() -> None:
     """Plot the histories, print their largest differences, and write the figure."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--output", type=pathlib.Path, default=RESULTS / "voltage_histories.png")
+    parser.add_argument(
+        "--results",
+        type=pathlib.Path,
+        default=ROOT / "results" / "galvanostatic",
+        help="folder of the voltage histories",
+    )
+    parser.add_argument(
+        "--reference",
+        type=pathlib.Path,
+        default=ROOT / "results" / "rfbnics-1.0",
+        help="folder of RFBniCS 1.0's voltage histories",
+    )
+    parser.add_argument(
+        "--output",
+        type=pathlib.Path,
+        help="the figure; voltage_histories.png in the results folder",
+    )
     args = parser.parse_args()
 
     panels = {}
     # 1D and 2D, against RFBniCS 1.0 at the same times
     for dim in ("1D", "2D"):
-        ours = load(RESULTS / f"{dim}_transient_voltage_history.csv")
-        theirs = load(RFBNICS_1 / f"{dim}_transient_voltage_history.csv")
+        ours = load(args.results / f"{dim}_transient_voltage_history.csv")
+        theirs = load(args.reference / f"{dim}_transient_voltage_history.csv")
         if ours[0].shape != theirs[0].shape or not np.allclose(ours[0], theirs[0]):
             raise ValueError(f"The {dim} histories are not at the same times.")
         difference = np.abs(ours[1] - theirs[1]).max()
         print(f"{dim}: largest difference to RFBniCS 1.0 {difference:.3e} V")
         panels[f"{dim} half-cell"] = {"RFBniCS 1.0": theirs, "RFBniCS 2.0": ours}
     # 3D, one history per mesh
-    cells = sorted(RESULTS.glob("3D_transient_h*_voltage_history.csv"))
+    cells = sorted(args.results.glob("3D_transient_h*_voltage_history.csv"))
     if cells:
         sizes = [path.stem.removeprefix("3D_transient_h").split("_")[0] for path in cells]
         panels["3D half-cell"] = {
             f"{size} mm": load(path) for size, path in zip(sizes, cells, strict=True)
         }
     figure = plot(panels)
-    args.output.parent.mkdir(parents=True, exist_ok=True)
-    figure.savefig(args.output, dpi=150)
-    print(args.output)
+    output = args.output or args.results / "voltage_histories.png"
+    output.parent.mkdir(parents=True, exist_ok=True)
+    figure.savefig(output, dpi=150)
+    print(output)
 
 
 if __name__ == "__main__":

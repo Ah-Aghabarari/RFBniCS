@@ -20,19 +20,19 @@ their rounded ends, so the section carries the flow per width, and the inlet
 velocity is scaled by the area of a slot's opening over the felt's width.
 
 RfbFoam's repository stores the polarization curves of RfbFoam and COMSOL for
-the faster flow rate. The script finds them in a checkout of RfbFoam next to
-this repository, or where the environment variable ``RFBFOAM`` points.
+the faster flow rate. The script finds them in a checkout of RfbFoam, by default
+next to this repository.
 
-Usage: ``python3 comparisons/rfbfoam/ftff_validation.py [--dimension 3]
+Usage: ``python3 examples/ftff_validation.py [--dimension 3]
 [--size 0.4] [--flow fast|slow] [--voltages 0.8 1.0 1.2]
-[--discretization cg|fv|dg|hybrid] [--condense] [--out-of-core-flow]``.
+[--discretization cg|fv|dg|hybrid] [--condense] [--out-of-core-flow]
+[--materials examples] [--results results/rfbfoam/validation] [--rfbfoam ../RfbFoam]``.
 """
 
 import argparse
 import collections.abc
 import functools
 import math
-import os
 import pathlib
 
 from mpi4py import MPI
@@ -62,9 +62,8 @@ from rfbnics.materials import PorousElectrode, RedoxCouple
 from rfbnics.models import ChannelFeltFlow, CreepingChannelFeltFlow
 from rfbnics.operation import potentiostatic
 
-ROOT = pathlib.Path(__file__).resolve().parents[2]
-RESULTS = ROOT / "results" / "rfbfoam" / "validation"
-"""The folder of the results."""
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+"""The repository, whose folders are the defaults of the options."""
 
 FELT = meshes.SlottedFelt(
     width=15.0,
@@ -339,11 +338,26 @@ def main() -> None:
         action="store_true",
         help="keep the LU factors of the flow on disk, in MUMPS_OOC_TMPDIR",
     )
+    parser.add_argument(
+        "--materials", type=pathlib.Path, default=ROOT / "examples", help="folder of the materials"
+    )
+    parser.add_argument(
+        "--results",
+        type=pathlib.Path,
+        default=ROOT / "results" / "rfbfoam" / "validation",
+        help="folder of the polarization curves",
+    )
+    parser.add_argument(
+        "--rfbfoam",
+        type=pathlib.Path,
+        default=ROOT.parent / "RfbFoam",
+        help="checkout of RfbFoam, with the stored curves",
+    )
     args = parser.parse_args()
     # The materials: the electrolyte, the felt and the redox couple
-    electrolyte = parameters.load("electrolytes/iron_supported")
-    felt_data = parameters.load("electrodes/ftff_felt")
-    couple = parameters.load("couples/iron")
+    electrolyte = parameters.load(args.materials / "iron_supported.toml")
+    felt_data = parameters.load(args.materials / "ftff_felt.toml")
+    couple = parameters.load(args.materials / "iron.toml")
     if MPI.COMM_WORLD.rank == 0:
         for title, data in (("Electrolyte", electrolyte), ("Felt", felt_data), ("Couple", couple)):
             print(f"{title}:\n{parameters.describe(data, '  ')}", flush=True)
@@ -458,12 +472,11 @@ def main() -> None:
     geometry = "cell_3d" if args.dimension == 3 else "section_2d"
     name = f"ftff_{geometry}_{args.discretization}_{args.flow}_h{args.size:g}.csv"
     if MPI.COMM_WORLD.rank == 0:
-        RESULTS.mkdir(parents=True, exist_ok=True)
-        np.savetxt(RESULTS / name, result, header="eta_applied_V i_mA_per_cm2", comments="")
-        print(f"Results in {RESULTS / name}")
+        args.results.mkdir(parents=True, exist_ok=True)
+        np.savetxt(args.results / name, result, header="eta_applied_V i_mA_per_cm2", comments="")
+        print(f"Results in {args.results / name}")
     if args.flow == "fast":
-        checkout = pathlib.Path(os.environ.get("RFBFOAM", ROOT.parent / "RfbFoam"))
-        print_comparison(sweep, args.voltages, result, load_reference(checkout))
+        print_comparison(sweep, args.voltages, result, load_reference(args.rfbfoam))
 
 
 if __name__ == "__main__":
