@@ -12,101 +12,41 @@
 #     name: python3
 # ---
 
-# # The uniform-concentration limit against an ODE benchmark
+# # The uniform-concentration limit against a reference ODE solution
 #
-# We solve the porous-electrode problem of Wang et al. {footcite}`Wang2025`
-# with their parameters, and compare the solution with a high-resolution
-# benchmark. The electrode has the thickness $W$, from the current collector at
-# $x = 0$ to the membrane at $x = W$, and the height $L$. It is charged at a
-# constant current density. The electrolyte flows so fast that its
-# concentrations stay at their inlet values: the uniform-concentration
-# charge-conservation (UCC) limit.
+# We verify the uniform-concentration charge-conservation (UCC) limit of the
+# half-cell against an ordinary differential equation (ODE) and against the
+# solver of Wang et al. {footcite}`Wang2025`. The result is Fig. 4 of the
+# RFBniCS paper {footcite}`Aghabarari2026`, see its Section IV.A.
 #
-# We show how to:
+# ## The model
 #
-# - Write the charge balances of the UCC limit with sumfem's components
-# - Solve the ordinary differential equation that the problem reduces to,
-#   as a benchmark
-# - Measure the error and the time of the solve as the mesh is refined
-# - Compare with the solver of Wang et al.
-#
-# The result is Fig. 4 of the RFBniCS paper {footcite}`Aghabarari2026`. Wang
-# et al.'s solver,
-# [porous_electrode_solver](https://github.com/harrywang1129/porous_electrode_solver),
-# discretizes the same equations with cell-centred finite volumes and solves
-# them with a fully coupled Newton method. Their code is licensed under the
-# GPL-3.0, so it is kept apart from RFBniCS, in the folder `wang_et_al`, with
-# Faraday's constant and the gas constant set to the values used here. A script
-# there writes its results to a file, which this notebook reads if it exists.
-#
-# ## The mathematical model
-#
-# The electrode holds two phases that overlap everywhere: the solid, of
-# potential $\phi_s$, and the electrolyte in its pores, of potential $\phi_l$.
-# With the concentrations fixed, only the charge balances of the two phases
-# remain, coupled by the Faradaic current density $i_F$ on the specific area $a$:
+# At a high flow rate, the concentrations equal the inlet concentrations
+# throughout the electrode, so only the potentials of the solid, $\phi_s$, and
+# of the electrolyte, $\phi_l$, are unknowns. They exchange the Butler-Volmer
+# current density $i_F$ on the specific area $a$, Eq. (44) of the paper:
 #
 # $$
 # \begin{aligned}
 #   -\nabla \cdot (\sigma_{\text{eff}} \nabla \phi_s) &= -a i_F, \\
-#   -\nabla \cdot (\kappa_{\text{eff}} \nabla \phi_l) &= a i_F.
-# \end{aligned}
-# $$ (ucc-charge)
-#
-# Here $\sigma_{\text{eff}}$ is the effective conductivity of the solid, the
-# conductivity $\sigma$ corrected for the porosity $\varepsilon$ by Bruggeman's
-# relation, and $\kappa_{\text{eff}}$ the effective ionic conductivity, see
-# {eq}`ucc-derived`:
-#
-# $$
-# \begin{aligned}
-#   \sigma_{\text{eff}} &= (1 - \varepsilon)^{3/2} \sigma.
-# \end{aligned}
-# $$ (ucc-solid-conductivity)
-#
-# The transfer coefficients are one half, and the surface concentrations equal
-# the bulk ones, so the Butler-Volmer current density takes the hyperbolic-sine
-# form, with the exchange current density $i_0$:
-#
-# $$
-# \begin{aligned}
+#   -\nabla \cdot (\kappa_{\text{eff}} \nabla \phi_l) &= a i_F, \\
 #   i_F &= 2 i_0 \sinh\left(\frac{F \eta}{2 R T}\right), \\
 #   \eta &= \phi_s - \phi_l - E_{\text{eq}}.
 # \end{aligned}
-# $$ (ucc-kinetics)
+# $$ (ucc-model)
 #
-# The overpotential $\eta$ subtracts the equilibrium potential $E_{\text{eq}}$;
-# $F$ is Faraday's constant, $R$ the gas constant and $T$ the temperature.
+# The effective ionic conductivity $\kappa_{\text{eff}}$, the exchange current
+# density $i_0$ and the equilibrium potential $E_{\text{eq}}$ are evaluated at
+# the inlet concentrations.
 #
-# The applied current density $j$, positive on discharge, enters the solid at
-# the current collector $\Gamma_{\text{cc}}$ and leaves the electrolyte at the
-# membrane $\Gamma_{\text{mem}}$. The other boundaries carry no current:
+# ## The electrode
 #
-# $$
-# \begin{aligned}
-#   -\sigma_{\text{eff}} \nabla \phi_s \cdot \mathbf{n} &= -j
-#     && \text{on } \Gamma_{\text{cc}}, \\
-#   -\kappa_{\text{eff}} \nabla \phi_l \cdot \mathbf{n} &= j
-#     && \text{on } \Gamma_{\text{mem}}.
-# \end{aligned}
-# $$ (ucc-boundary)
-#
-# Multiplying {eq}`ucc-charge` by test functions $v_s$ and $v_l$, integrating
-# by parts and inserting {eq}`ucc-boundary` gives the weak form:
-#
-# $$
-# \begin{aligned}
-#   \int_\Omega \sigma_{\text{eff}} \nabla \phi_s \cdot \nabla v_s \,\mathrm{d}x
-#     + \int_\Omega a i_F v_s \,\mathrm{d}x
-#     - \int_{\Gamma_{\text{cc}}} j v_s \,\mathrm{d}s &= 0, \\
-#   \int_\Omega \kappa_{\text{eff}} \nabla \phi_l \cdot \nabla v_l \,\mathrm{d}x
-#     - \int_\Omega a i_F v_l \,\mathrm{d}x
-#     + \int_{\Gamma_{\text{mem}}} j v_l \,\mathrm{d}s &= 0.
-# \end{aligned}
-# $$ (ucc-weak)
-#
-# The potentials are determined up to a common constant, which drops out of
-# $\eta$. The direct solver finds one of the solutions of the singular system.
+# We adopt the problem of Wang et al. The electrode has the thickness $W$,
+# from the current collector at $x = 0$ to the membrane at $x = W$, and the
+# height $L$. The applied current density $j$, which charges the electrode,
+# enters the solid at the current collector and leaves the electrolyte at the
+# membrane; the other boundaries carry no current. The potentials are then
+# determined up to a common constant, which drops out of $\eta$.
 #
 # We import the relevant packages:
 
@@ -131,9 +71,9 @@ from rfbnics import meshes
 
 # ## The parameters
 #
-# The parameters of Wang et al., each with its unit, in SI units. Both
-# vanadium ions have the same diffusivity, and the current density charges the
-# electrode:
+# The parameters of Wang et al., Table II of the paper, each with its unit, in
+# SI units. Both vanadium ions have the same diffusivity, and the current
+# density charges the electrode:
 
 # +
 PARAMETERS = {
@@ -156,27 +96,15 @@ for name, (value, unit) in PARAMETERS.items():
 p = {name: value for name, (value, _) in PARAMETERS.items()}
 # -
 
-# Faraday's and the gas constant are SciPy's, in the solution and in the
-# benchmark alike:
+# Faraday's and the gas constant are SciPy's, in the finite element solution
+# and in the reference ODE solution alike:
 
 F, R = scipy.constants.physical_constants["Faraday constant"][0], scipy.constants.R
 
-# The concentrations $c_2$ of $\mathrm{V}^{2+}$ and $c_3$ of $\mathrm{V}^{3+}$, of
-# charges $z_2$ and $z_3$, their diffusivity $D$, the rate constant $k_0$ and
-# the formal potential $E^0$ give the effective ionic conductivity, the
-# exchange current density and the equilibrium potential:
-#
-# $$
-# \begin{aligned}
-#   \kappa_{\text{eff}} &= \varepsilon^{3/2} \frac{F^2}{R T} D
-#     \left( z_2^2 c_2 + z_3^2 c_3 \right), \\
-#   i_0 &= F k_0 \sqrt{c_2 c_3}, \\
-#   E_{\text{eq}} &= E^0 + \frac{R T}{F} \ln\frac{c_3}{c_2}.
-# \end{aligned}
-# $$ (ucc-derived)
-#
-# We compute them with these constants, rather than take the rounded values of
-# Wang et al.'s table, which used other values of the constants:
+# We compute the effective ionic conductivity $\kappa_{\text{eff}}$, the
+# exchange current density $i_0$ and the equilibrium potential
+# $E_{\text{eq}}$ from the concentrations by Eqs. (9), (14) and (16) of the
+# paper:
 
 # +
 c2, c3 = p["concentration_V2"], p["concentration_V3"]
@@ -195,12 +123,12 @@ for name in ("electrolyte_conductivity", "exchange_current_density", "equilibriu
 
 # ## The symbolic model
 #
-# Each integral of {eq}`ucc-weak` is a sumfem component on the two potentials:
+# Each term of the weak form of {eq}`ucc-model` is a sumfem component on the
+# two potentials:
 # {py:class}`Conduction <sumfem.models.Conduction>` for the conduction,
 # {py:class}`Source <sumfem.models.Source>` for the reaction and
 # {py:class}`BoundaryFlux <sumfem.models.BoundaryFlux>` for the current at
-# each boundary. The model is symbolic: it holds no mesh, only a domain of
-# quadrilaterals, which each mesh of the refinement study binds:
+# each boundary:
 
 # +
 domain = symbolic.Domain("electrode", "quadrilateral")
@@ -261,38 +189,33 @@ def solve_ucc(nx: int, ny: int) -> tuple[dolfinx.fem.Function, float, int]:
 
 # -
 
-# ## The benchmark
+# ## The reference ODE solution
 #
-# The boundary conditions do not depend on $y$, so neither does the solution.
-# The overpotential then follows from an ordinary differential equation across
-# the thickness. With the current density of the electrolyte $i_l$ along $x$,
-# the solid carries the rest of the applied current, $j - i_l$, and
-# {eq}`ucc-charge` becomes a first-order system:
+# The solution does not depend on $y$, so {eq}`ucc-model` reduces to an ODE for
+# the overpotential across the thickness, Eq. (45) of the paper. We solve it
+# as a first-order system, with the current density $i_l$ of the electrolyte:
 #
 # $$
 # \begin{aligned}
 #   \frac{\mathrm{d}\eta}{\mathrm{d}x} &= -\frac{j - i_l}{\sigma_{\text{eff}}}
 #     + \frac{i_l}{\kappa_{\text{eff}}}, \\
-#   \frac{\mathrm{d}i_l}{\mathrm{d}x} &= a i_F(\eta).
-# \end{aligned}
-# $$ (ucc-benchmark)
-#
-# The electrolyte carries no current into the collector, and all of it out
-# through the membrane:
-#
-# $$
-# \begin{aligned}
+#   \frac{\mathrm{d}i_l}{\mathrm{d}x} &= a i_F(\eta), \\
 #   i_l(0) &= 0, \\
 #   i_l(W) &= j.
 # \end{aligned}
-# $$ (ucc-benchmark-boundary)
+# $$ (ucc-reference-ode)
 #
-# We solve {eq}`ucc-benchmark` with `scipy.integrate.solve_bvp` at a tight
-# tolerance:
+# We solve it with {py:func}`scipy.integrate.solve_bvp` at a tight tolerance:
 
 
 # +
-def solve_benchmark():
+def solve_reference_ode():
+    """Solve {eq}`ucc-reference-ode` across the thickness.
+
+    Returns:
+        The result of ``solve_bvp``, whose ``sol`` gives the overpotential and
+        the current density of the electrolyte at any x.
+    """
     sigma_eff = (1.0 - p["porosity"]) ** 1.5 * p["conductivity"]
     kappa, j = p["electrolyte_conductivity"], p["current_density"]
 
@@ -316,23 +239,15 @@ def solve_benchmark():
     return solution
 
 
-benchmark = solve_benchmark()
+ode_solution = solve_reference_ode()
 # -
 
 # ## The refinement study
 #
 # We refine the mesh across the thickness at a fixed number of cells along the
 # height, and compare the overpotential on the midline $y = L/2$ with the
-# benchmark by the relative $L^2$ error
-#
-# $$
-# \begin{aligned}
-#   \mathcal{E} &= \frac{\| \eta_h(\cdot, L/2) - \eta_{\text{ref}} \|_{L^2(0, W)}}
-#     {\| \eta_{\text{ref}} \|_{L^2(0, W)}},
-# \end{aligned}
-# $$ (ucc-error)
-#
-# which the trapezoidal rule integrates on points much finer than the cells:
+# reference ODE solution by the relative $L^2$ error, integrated with the
+# trapezoidal rule on points much finer than the cells:
 
 # +
 cells = [2**k for k in range(3, 12)]
@@ -347,7 +262,7 @@ for nx in cells:
         samples_per_cell * nx + 1,
     )
     x, values = points[:, 0], values[:, 0]
-    reference = benchmark.sol(x)[0]
+    reference = ode_solution.sol(x)[0]
     error = np.sqrt(np.trapezoid((values - reference) ** 2, x) / np.trapezoid(reference**2, x))
     errors.append(error)
     seconds.append(elapsed)
@@ -362,15 +277,22 @@ rates = np.log2(errors[:-1] / errors[1:])
 print(f"Observed rates: {np.round(rates, 3)}")
 assert np.all(rates > 1.9)
 
-# ## Wang et al.'s solver
+# ## Comparison with an independent finite volume implementation
+#
+# Wang et al.'s solver,
+# [porous_electrode_solver](https://github.com/harrywang1129/porous_electrode_solver),
+# discretizes {eq}`ucc-model` with cell-centred finite volumes and solves it
+# with a fully coupled Newton method. Their code is licensed under the
+# GPL-3.0, so it is kept apart from RFBniCS, in the folder `wang_et_al`, with
+# Faraday's constant and the gas constant set to the values used here.
 #
 # To include Wang et al.'s solver, install it with
 # `python3 -m pip install ./wang_et_al` and run
 # `python3 wang_et_al/run_refinement.py` from this folder before the notebook.
 # The script solves on the same meshes, and writes the overpotential at the
 # cell centres and the time of each solve to `results/wang_refinement.csv`.
-# Their overpotential lives at the cell centres, so we measure its error
-# {eq}`ucc-error` with the midpoint rule there:
+# Their overpotential lives at the cell centres, so we integrate its relative
+# $L^2$ error with the midpoint rule there:
 
 # +
 wang_file = pathlib.Path("results/wang_refinement.csv")
@@ -381,11 +303,18 @@ if wang_file.exists():
     wang_errors, wang_seconds = [], []
     for nx in wang_cells:
         rows = data[data[:, 0] == nx]
-        exact = benchmark.sol(rows[:, 2])[0]
+        exact = ode_solution.sol(rows[:, 2])[0]
         wang_errors.append(np.sqrt(np.sum((rows[:, 3] - exact) ** 2) / np.sum(exact**2)))
         wang_seconds.append(rows[0, 4])
         print(f"Nx = {nx:5d}: relative error {wang_errors[-1]:.3e}, solve {wang_seconds[-1]:.3f} s")
-    wang = (wang_cells, np.array(wang_errors), np.array(wang_seconds))
+    # The errors and runtimes, and the overpotential of the finest mesh
+    wang = {
+        "cells": wang_cells,
+        "errors": np.array(wang_errors),
+        "seconds": np.array(wang_seconds),
+        "x": rows[:, 2],
+        "eta": rows[:, 3],
+    }
 else:
     print(f"No {wang_file}: the figure leaves out Wang et al.'s solver")
 # -
@@ -393,12 +322,12 @@ else:
 # The two scripts time their solves in separate runs, so their runtimes are
 # comparable only when both ran on the same machine.
 #
-# ## The figure
+# ## The figures
 #
-# The three panels show the overpotential of the finest mesh against the
-# benchmark, the error with the slope of second order, and the time of the
-# solve, with those of Wang et al.'s solver if their file exists. We write the
-# figure and its data to the folder `results`:
+# Each panel of Fig. 4 of the paper is a figure of its own, written as a PDF
+# file to the folder `results`, so that it can replace the panel of the paper.
+# Wang et al.'s curves are included if their file exists. We first write the
+# errors and runtimes:
 
 # +
 results = pathlib.Path("results")
@@ -410,33 +339,57 @@ np.savetxt(
     header="cells,relative_error,solve_s",
     comments="",
 )
+panel_size = (5.0, 3.6)
+# -
 
-figure, (left, middle, right) = plt.subplots(1, 3, figsize=(14, 4.2), layout="constrained")
-# The overpotential across the thickness, in mm
-left.plot(1e3 * x, values, "-", label="RFBniCS")
-left.plot(1e3 * x, reference, ":", color="k", label="Benchmark")
-left.set_xlabel("Position from current collector to membrane, x (mm)")
-left.set_ylabel("Overpotential, η (V)")
-# The relative error, with the slope of second order
-middle.loglog(cells, errors, "o-", label="RFBniCS")
-middle.loglog(
-    cells, errors[0] * (np.array(cells) / cells[0]) ** -2.0, ":", color="k", label="O(N⁻²)"
-)
-middle.set_xlabel("Nx (elements)")
-middle.set_ylabel("Relative error")
-# The time of the nonlinear solve
-right.loglog(cells, seconds, "o-", label="RFBniCS")
+# Panel (a) shows the overpotential of the finest mesh against the reference
+# ODE solution, across the thickness in mm:
+
+# +
+figure, axes = plt.subplots(figsize=panel_size, layout="constrained")
+axes.plot(1e3 * x, values, "o-", markevery=len(x) // 10, label="RFBniCS")
 if wang is not None:
-    middle.loglog(wang[0], wang[1], "s--", label="Wang et al.")
-    right.loglog(wang[0], wang[2], "s--", label="Wang et al.")
-right.set_xlabel("Nx (elements)")
-right.set_ylabel("Runtime (s)")
-for axes in (middle, right):
-    axes.set_xscale("log", base=2)
-for axes in (left, middle, right):
-    axes.grid(True)
-    axes.legend()
-figure.savefig(results / "ucc_wang_comparison.png", dpi=150)
+    axes.plot(1e3 * wang["x"], wang["eta"], "--", label="Wang et al.")
+axes.plot(1e3 * x, reference, ":", color="k", label="Reference ODE solution")
+axes.set_xlabel("Position from current collector to membrane, $x$ (mm)")
+axes.set_ylabel(r"Overpotential, $\eta$ (V)")
+axes.grid(True)
+axes.legend()
+figure.savefig(results / "ucc_wang_overpotential.pdf")
+plt.show()
+# -
+
+# Panel (b) shows the relative error, with the slope of second order:
+
+# +
+figure, axes = plt.subplots(figsize=panel_size, layout="constrained")
+axes.loglog(cells, errors, "o-", label="RFBniCS")
+if wang is not None:
+    axes.loglog(wang["cells"], wang["errors"], "s--", label="Wang et al.")
+slope = errors[0] * (np.array(cells) / cells[0]) ** -2.0
+axes.loglog(cells, slope, ":", color="k", label=r"$\mathcal{O}(N_x^{-2})$")
+axes.set_xscale("log", base=2)
+axes.set_xlabel("$N_x$ (elements)")
+axes.set_ylabel("Relative error")
+axes.grid(True)
+axes.legend()
+figure.savefig(results / "ucc_wang_error.pdf")
+plt.show()
+# -
+
+# Panel (c) shows the time of the nonlinear solve:
+
+# +
+figure, axes = plt.subplots(figsize=panel_size, layout="constrained")
+axes.loglog(cells, seconds, "o-", label="RFBniCS")
+if wang is not None:
+    axes.loglog(wang["cells"], wang["seconds"], "s--", label="Wang et al.")
+axes.set_xscale("log", base=2)
+axes.set_xlabel("$N_x$ (elements)")
+axes.set_ylabel("Runtime (s)")
+axes.grid(True)
+axes.legend()
+figure.savefig(results / "ucc_wang_runtime.pdf")
 plt.show()
 # -
 
