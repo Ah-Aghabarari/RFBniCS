@@ -463,7 +463,7 @@ points, along = evaluate_over_line(ucc_overpotential, *line, points_along)
 ucc = {"y": points[:, 1], "eta": along[:, 0]}
 # -
 
-# ## Concentration profiles
+# ## Profiles of the concentrations and the overpotential
 #
 # The faster the flow, the closer the concentrations stay to their inlet values:
 
@@ -472,8 +472,9 @@ assert (
     < np.abs(full[velocities[0]]["V2"] - inlet["V2"]).max()
 )
 
-# Each panel is a figure of its own, written as a PDF file to the folder
-# `results`, as for Fig. 4. We first write the profiles:
+# Panel (a) shows both concentrations, and panel (b) the overpotential. Each
+# panel is a figure of its own, written as a PDF file to the folder `results`,
+# as for Fig. 4. We first write the profiles:
 
 
 # +
@@ -503,34 +504,46 @@ for velocity, profiles in full.items():
 panel_size = (5.0, 3.6)
 # -
 
-# Panel (a) shows the concentration of $\mathrm{V^{2+}}$ along the line, and
-# that of the UCC limit, the inlet concentration:
+# Panel (a) shows the concentrations of $\mathrm{V^{2+}}$ and $\mathrm{V^{3+}}$
+# along the line, and those of the UCC limit, the inlet concentrations.
+# $\mathrm{V^{2+}}$ approaches its limit from above and $\mathrm{V^{3+}}$ from
+# below:
 
 # +
-figure, axes = plt.subplots(figsize=panel_size, layout="constrained")
-for velocity, profiles in full.items():
-    axes.plot(1e3 * profiles["y"], profiles["V2"], label=velocity_label(velocity))
-axes.axhline(inlet["V2"], linestyle=":", color="k", label="UCC")
-axes.set_xlabel("Position from inlet to outlet, $y$ (mm)")
-axes.set_ylabel(r"Concentration of V$^{2+}$ (mol m$^{-3}$)")
-axes.grid(True)
-axes.legend()
-figure.savefig(results / "ucc_limit_approach_V2.pdf")
+figure, (top, bottom) = plt.subplots(2, 1, figsize=(5.0, 5.4), sharex=True, layout="constrained")
+for axes, name, label in ((top, "V2", r"V$^{2+}$"), (bottom, "V3", r"V$^{3+}$")):
+    for velocity, profiles in full.items():
+        axes.plot(1e3 * profiles["y"], profiles[name], label=velocity_label(velocity))
+    axes.axhline(inlet[name], linestyle=":", color="k", label="UCC")
+    axes.set_ylabel(rf"{label} (mol m$^{{-3}}$)")
+    axes.grid(True)
+bottom.set_xlabel("Position from inlet to outlet, $y$ (mm)")
+top.legend(fontsize="small")
+figure.savefig(results / "ucc_limit_approach_concentrations.pdf")
 plt.show()
 # -
 
-# Panel (b) shows $\mathrm{V^{3+}}$, which approaches the same limit from below:
+# The faster the flow, the closer the overpotential comes to that of the UCC
+# limit:
+
+assert (
+    np.abs(full[velocities[-1]]["eta"] - ucc["eta"]).max()
+    < np.abs(full[velocities[0]]["eta"] - ucc["eta"]).max()
+)
+
+# Panel (b) shows the magnitude of the overpotential along the line, on a
+# logarithmic scale, as it falls by orders of magnitude with the flow:
 
 # +
 figure, axes = plt.subplots(figsize=panel_size, layout="constrained")
 for velocity, profiles in full.items():
-    axes.plot(1e3 * profiles["y"], profiles["V3"], label=velocity_label(velocity))
-axes.axhline(inlet["V3"], linestyle=":", color="k", label="UCC")
+    axes.semilogy(1e3 * profiles["y"], np.abs(profiles["eta"]), label=velocity_label(velocity))
+axes.semilogy(1e3 * ucc["y"], np.abs(ucc["eta"]), ":", color="k", label="UCC")
 axes.set_xlabel("Position from inlet to outlet, $y$ (mm)")
-axes.set_ylabel(r"Concentration of V$^{3+}$ (mol m$^{-3}$)")
+axes.set_ylabel(r"Overpotential $|\eta|$ (V)")
 axes.grid(True)
-axes.legend()
-figure.savefig(results / "ucc_limit_approach_V3.pdf")
+axes.legend(fontsize="small")
+figure.savefig(results / "ucc_limit_approach_overpotential.pdf")
 plt.show()
 # -
 

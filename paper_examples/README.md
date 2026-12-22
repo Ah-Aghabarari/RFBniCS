@@ -10,7 +10,7 @@ data to the folder `results` of the working directory. Run one as a script, e.g.
 |---|---|---|---|
 | 1 | — | schematic of a redox flow battery | no script |
 | 2 | — | schematics of the 1D, 2D and 3D domains | no script |
-| 3 | [`ucc_limit_approach.py`](ucc_limit_approach.py) | `ucc_limit_approach_V2.pdf`, `ucc_limit_approach_V3.pdf`, a CSV of the profiles per inlet velocity | ready |
+| 3 | [`ucc_limit_approach.py`](ucc_limit_approach.py) | `ucc_limit_approach_concentrations.pdf`, `ucc_limit_approach_overpotential.pdf`, a CSV of the profiles per inlet velocity | ready |
 | 4 | [`ucc_wang_comparison.py`](ucc_wang_comparison.py) | `ucc_wang_overpotential.pdf`, `ucc_wang_error.pdf`, `ucc_wang_runtime.pdf`, `ucc_wang_refinement.csv` | ready; Wang et al.'s curves need [`wang_et_al`](wang_et_al/README.md) first |
 | 5 | [`ese_limit_approach.py`](ese_limit_approach.py) | `ese_limit_approach_migration.pdf`, `ese_limit_approach_error.pdf`, a CSV of the measures per current density | ready |
 | 6 | — | PyBaMM comparison, profiles | to do, from `comparisons/pybamm` |

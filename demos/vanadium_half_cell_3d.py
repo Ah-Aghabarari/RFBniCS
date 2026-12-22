@@ -474,6 +474,9 @@ petsc_options = {
     "ksp_max_it": 200,
     "snes_lag_preconditioner": 5,
     "snes_lag_preconditioner_persists": False,
+    # Report why each Newton and each GMRES solve stops
+    "snes_converged_reason": None,
+    "ksp_converged_reason": None,
 }
 current_density = 60.0
 end_of_charge = 0.95
