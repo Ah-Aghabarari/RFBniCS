@@ -537,26 +537,27 @@ plt.show()
 # ## Discretizations of the concentrations
 #
 # The steady states above take continuous concentrations. RFBniCS has five
-# discretizations of the concentrations, each shown on a problem of advection
-# and diffusion in the sumfem documentation:
+# discretizations of the concentrations, by finite elements (FE) or finite
+# volumes (FV), each shown on a problem of advection and diffusion in the sumfem
+# documentation:
 #
-# - **Continuous**: Lagrange elements,
+# - **Continuous FE**: Lagrange elements,
 #   {py:class}`RedoxHalfCell <rfbnics.cells.RedoxHalfCell>`, see
 #   [Continuous Galerkin](https://scientificcomputing.github.io/sumfem/main/docs/high_peclet/01_continuous_galerkin.html).
-# - **Finite volume**: piecewise constants with upwind two-point fluxes and a
-#   non-orthogonal correction by least-squares gradients,
-#   {py:class}`FiniteVolumeHalfCell <rfbnics.cells.FiniteVolumeHalfCell>`,
-#   see [Two-point finite volumes](https://scientificcomputing.github.io/sumfem/main/docs/high_peclet/03_two_point_fluxes.html).
-# - **Condensed finite volume**: the finite volume half-cell, whose Newton
-#   steps eliminate the least-squares gradients, see
-#   [Condensing the gradients](https://scientificcomputing.github.io/sumfem/main/docs/high_peclet/03_two_point_fluxes.html#volumes-section-condensation).
-# - **Hybrid finite volume**: piecewise constants with unknowns on the facets,
-#   {py:class}`HybridFiniteVolumeHalfCell <rfbnics.cells.HybridFiniteVolumeHalfCell>`,
-#   see [Hybrid finite volumes](https://scientificcomputing.github.io/sumfem/main/docs/high_peclet/04_hybrid_finite_volumes.html).
-# - **Discontinuous**: discontinuous concentrations of degree one, with
+# - **Discontinuous FE**: discontinuous concentrations of degree one, with
 #   upwinding and weighted averages on the facets,
 #   {py:class}`DiscontinuousHalfCell <rfbnics.cells.DiscontinuousHalfCell>`,
 #   see [Discontinuous Galerkin with weighted averages](https://scientificcomputing.github.io/sumfem/main/docs/high_peclet/02_weighted_averages.html).
+# - **FV**: piecewise constants with upwind two-point fluxes and a
+#   non-orthogonal correction by least-squares gradients,
+#   {py:class}`FiniteVolumeHalfCell <rfbnics.cells.FiniteVolumeHalfCell>`,
+#   see [Two-point finite volumes](https://scientificcomputing.github.io/sumfem/main/docs/high_peclet/03_two_point_fluxes.html).
+# - **Condensed FV**: the FV half-cell, whose Newton
+#   steps eliminate the least-squares gradients, see
+#   [Condensing the gradients](https://scientificcomputing.github.io/sumfem/main/docs/high_peclet/03_two_point_fluxes.html#volumes-section-condensation).
+# - **Hybrid FV**: piecewise constants with unknowns on the facets,
+#   {py:class}`HybridFiniteVolumeHalfCell <rfbnics.cells.HybridFiniteVolumeHalfCell>`,
+#   see [Hybrid finite volumes](https://scientificcomputing.github.io/sumfem/main/docs/high_peclet/04_hybrid_finite_volumes.html).
 #
 # The finite volume half-cells need simplices, so we compare all of them on the
 # same mesh of triangles. The slowest flow lies far from the UCC limit, so the
@@ -722,14 +723,14 @@ def ucc_errors(run: dict[str, np.ndarray | float]) -> dict[str, float]:
 
 # +
 DISCRETIZATIONS = {
-    "continuous": (RedoxHalfCell, {}),
-    "finite volume": (FiniteVolumeHalfCell, {"inlet": ("Inlet",)}),
-    "condensed finite volume": (
+    "continuous FE": (RedoxHalfCell, {}),
+    "discontinuous FE": (DiscontinuousHalfCell, {"inlet": ("Inlet",)}),
+    "FV": (FiniteVolumeHalfCell, {"inlet": ("Inlet",)}),
+    "condensed FV": (
         FiniteVolumeHalfCell,
         {"inlet": ("Inlet",), "condense": True},
     ),
-    "hybrid finite volume": (HybridFiniteVolumeHalfCell, {"inlet": ("Inlet",)}),
-    "discontinuous": (DiscontinuousHalfCell, {"inlet": ("Inlet",)}),
+    "hybrid FV": (HybridFiniteVolumeHalfCell, {"inlet": ("Inlet",)}),
 }
 compared = {label: solve_with(cls, **options) for label, (cls, options) in DISCRETIZATIONS.items()}
 errors = {
@@ -751,20 +752,20 @@ for by_velocity in errors.values():
 # +
 representative = velocities[-1]
 columns = {"eta": "E(η)", "V2": "E(V²⁺)", "V3": "E(V³⁺)"}
-table = pd.DataFrame(
+table = pd.DataFrame.from_dict(
     {
         label: {
-            **{column: by_velocity[representative][name] for name, column in columns.items()},
-            "Time (s)": compared[label][representative]["seconds"],
+            **{
+                column: f"{by_velocity[representative][name]:.1e}"
+                for name, column in columns.items()
+            },
+            "Time (s)": f"{compared[label][representative]['seconds']:.0f}",
         }
         for label, by_velocity in errors.items()
-    }
-).T.rename_axis("Discretization")
-display(
-    table.style.format("{:.1e}", subset=list(columns.values())).format(
-        "{:.0f}", subset=["Time (s)"]
-    )
-)
+    },
+    orient="index",
+).rename_axis(columns="Discretization")
+display(table)
 # -
 
 # ## References
