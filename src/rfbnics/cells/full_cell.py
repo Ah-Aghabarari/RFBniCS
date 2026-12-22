@@ -748,23 +748,9 @@ class FullCell:
         r"""Take a step of the tanks after a time step of the cell.
 
         Each tank, of volume :math:`V`, mixes what the outlet of its
-        electrode returns. Its balance is Shah et al.'s eq. 33, written with
-        the fluxes of the outlet and the inlet:
-
-        .. math::
-           :label: full-cell-tank
-
-           \begin{aligned}
-             V \frac{\mathrm{d} c_k^\text{in}}{\mathrm{d} t}
-               &= \int_\text{outlet} \mathbf{u} \cdot \mathbf{n}\, c_k
-                 \,\mathrm{d}s
-               - v_\text{in} \int_\text{inlet} c_k^\text{in} \,\mathrm{d}s,
-           \end{aligned}
-
-        where :math:`c_k` is the concentration of ion :math:`k` in the
-        electrode, :math:`c_k^\text{in}` that of the tank, :math:`\mathbf{n}`
-        the outward normal, and :math:`\mathbf{u}` and :math:`v_\text{in}`
-        the velocities of :eq:`full-cell-flow`.
+        electrode returns, :eq:`full-cell-tank`, eq. 33 of `Shah et al. (2008)
+        <https://doi.org/10.1016/j.electacta.2008.05.067>`_ written with the
+        fluxes of the outlet and the inlet.
 
         The step takes the outflow from the cell's new state. It takes the
         inflow from the inlet concentrations that the cell used in its step.

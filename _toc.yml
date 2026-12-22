@@ -2,6 +2,12 @@ format: jb-book
 root: index.md
 
 parts:
+  - caption: "Model"
+    chapters:
+      - file: "docs/model/electrolyte"
+      - file: "docs/model/half_cell"
+      - file: "docs/model/full_cell"
+      - file: "docs/model/flow"
   - caption: "Demos"
     chapters:
       - file: "demos/vanadium_half_cell_1d.py"
