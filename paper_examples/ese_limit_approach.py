@@ -615,14 +615,14 @@ plt.show()
 
 # +
 DISCRETIZATIONS = {
-    "continuous": (RedoxHalfCell, {}),
-    "finite volume": (FiniteVolumeHalfCell, {"inlet": ("Inlet",)}),
-    "condensed finite volume": (
+    "continuous FE": (RedoxHalfCell, {}),
+    "discontinuous FE": (DiscontinuousHalfCell, {"inlet": ("Inlet",)}),
+    "FV": (FiniteVolumeHalfCell, {"inlet": ("Inlet",)}),
+    "condensed FV": (
         FiniteVolumeHalfCell,
         {"inlet": ("Inlet",), "condense": True},
     ),
-    "hybrid finite volume": (HybridFiniteVolumeHalfCell, {"inlet": ("Inlet",)}),
-    "discontinuous": (DiscontinuousHalfCell, {"inlet": ("Inlet",)}),
+    "hybrid FV": (HybridFiniteVolumeHalfCell, {"inlet": ("Inlet",)}),
 }
 triangles = meshes.create_rectangle(25, 100, p["width"], p["height"], cell_type="triangle")
 setup = (ratios[-1], current_densities[0])
@@ -635,20 +635,17 @@ for label, (cls, options) in DISCRETIZATIONS.items():
     discretization_errors[label] = relative_errors(run_both(pair, *setup))
     seconds[label] = time.perf_counter() - start
 columns = {"eta": "η", "V2": "V²⁺", "V3": "V³⁺"}
-table = pd.DataFrame(
+table = pd.DataFrame.from_dict(
     {
         label: {
-            **{column: errors[name] for name, column in columns.items()},
-            "Time (s)": seconds[label],
+            **{column: f"{errors[name]:.1e}" for name, column in columns.items()},
+            "Time (s)": f"{seconds[label]:.0f}",
         }
         for label, errors in discretization_errors.items()
-    }
-).T.rename_axis("Discretization")
-display(
-    table.style.format("{:.1e}", subset=list(columns.values())).format(
-        "{:.0f}", subset=["Time (s)"]
-    )
-)
+    },
+    orient="index",
+).rename_axis(columns="Discretization")
+display(table)
 # -
 
 # Every discretization approaches the ESE limit: its errors lie an order of

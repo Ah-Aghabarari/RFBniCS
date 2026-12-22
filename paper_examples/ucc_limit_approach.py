@@ -463,7 +463,7 @@ points, along = evaluate_over_line(ucc_overpotential, *line, points_along)
 ucc = {"y": points[:, 1], "eta": along[:, 0]}
 # -
 
-# ## Concentration profiles
+# ## Profiles of the concentrations and the overpotential
 #
 # The faster the flow, the closer the concentrations stay to their inlet values:
 
@@ -472,8 +472,9 @@ assert (
     < np.abs(full[velocities[0]]["V2"] - inlet["V2"]).max()
 )
 
-# Each panel is a figure of its own, written as a PDF file to the folder
-# `results`, as for Fig. 4. We first write the profiles:
+# Panel (a) shows both concentrations, and panel (b) the overpotential. Each
+# panel is a figure of its own, written as a PDF file to the folder `results`,
+# as for Fig. 4. We first write the profiles:
 
 
 # +
@@ -503,60 +504,73 @@ for velocity, profiles in full.items():
 panel_size = (5.0, 3.6)
 # -
 
-# Panel (a) shows the concentration of $\mathrm{V^{2+}}$ along the line, and
-# that of the UCC limit, the inlet concentration:
+# Panel (a) shows the concentrations of $\mathrm{V^{2+}}$ and $\mathrm{V^{3+}}$
+# along the line, and those of the UCC limit, the inlet concentrations.
+# $\mathrm{V^{2+}}$ approaches its limit from above and $\mathrm{V^{3+}}$ from
+# below:
 
 # +
-figure, axes = plt.subplots(figsize=panel_size, layout="constrained")
-for velocity, profiles in full.items():
-    axes.plot(1e3 * profiles["y"], profiles["V2"], label=velocity_label(velocity))
-axes.axhline(inlet["V2"], linestyle=":", color="k", label="UCC")
-axes.set_xlabel("Position from inlet to outlet, $y$ (mm)")
-axes.set_ylabel(r"Concentration of V$^{2+}$ (mol m$^{-3}$)")
-axes.grid(True)
-axes.legend()
-figure.savefig(results / "ucc_limit_approach_V2.pdf")
+figure, (top, bottom) = plt.subplots(2, 1, figsize=(5.0, 5.4), sharex=True, layout="constrained")
+for axes, name, label in ((top, "V2", r"V$^{2+}$"), (bottom, "V3", r"V$^{3+}$")):
+    for velocity, profiles in full.items():
+        axes.plot(1e3 * profiles["y"], profiles[name], label=velocity_label(velocity))
+    axes.axhline(inlet[name], linestyle=":", color="k", label="UCC")
+    axes.set_ylabel(rf"{label} (mol m$^{{-3}}$)")
+    axes.grid(True)
+bottom.set_xlabel("Position from inlet to outlet, $y$ (mm)")
+top.legend(fontsize="small")
+figure.savefig(results / "ucc_limit_approach_concentrations.pdf")
 plt.show()
 # -
 
-# Panel (b) shows $\mathrm{V^{3+}}$, which approaches the same limit from below:
+# The faster the flow, the closer the overpotential comes to that of the UCC
+# limit:
+
+assert (
+    np.abs(full[velocities[-1]]["eta"] - ucc["eta"]).max()
+    < np.abs(full[velocities[0]]["eta"] - ucc["eta"]).max()
+)
+
+# Panel (b) shows the magnitude of the overpotential along the line, on a
+# logarithmic scale, as it falls by orders of magnitude with the flow:
 
 # +
 figure, axes = plt.subplots(figsize=panel_size, layout="constrained")
 for velocity, profiles in full.items():
-    axes.plot(1e3 * profiles["y"], profiles["V3"], label=velocity_label(velocity))
-axes.axhline(inlet["V3"], linestyle=":", color="k", label="UCC")
+    axes.semilogy(1e3 * profiles["y"], np.abs(profiles["eta"]), label=velocity_label(velocity))
+axes.semilogy(1e3 * ucc["y"], np.abs(ucc["eta"]), ":", color="k", label="UCC")
 axes.set_xlabel("Position from inlet to outlet, $y$ (mm)")
-axes.set_ylabel(r"Concentration of V$^{3+}$ (mol m$^{-3}$)")
+axes.set_ylabel(r"Overpotential $|\eta|$ (V)")
 axes.grid(True)
-axes.legend()
-figure.savefig(results / "ucc_limit_approach_V3.pdf")
+axes.legend(fontsize="small")
+figure.savefig(results / "ucc_limit_approach_overpotential.pdf")
 plt.show()
 # -
 
 # ## Discretizations of the concentrations
 #
 # The steady states above take continuous concentrations. RFBniCS has five
-# discretizations of the concentrations, each shown on a problem of advection
-# and diffusion in the sumfem documentation:
+# discretizations of the concentrations, by finite elements (FE) or finite
+# volumes (FV), each shown on a problem of advection and diffusion in the sumfem
+# documentation:
 #
-# - **Continuous**: Lagrange elements,
+# - **Continuous FE**: Lagrange elements,
 #   {py:class}`RedoxHalfCell <rfbnics.cells.RedoxHalfCell>`, see
 #   [Continuous Galerkin](https://scientificcomputing.github.io/sumfem/main/docs/high_peclet/01_continuous_galerkin.html).
-# - **Finite volume**: piecewise constants with upwind two-point fluxes and a
-#   non-orthogonal correction by least-squares gradients,
-#   {py:class}`FiniteVolumeHalfCell <rfbnics.cells.FiniteVolumeHalfCell>`,
-#   see [Two-point finite volumes](https://scientificcomputing.github.io/sumfem/main/docs/high_peclet/03_two_point_fluxes.html).
-# - **Condensed finite volume**: the finite volume half-cell, whose Newton
-#   steps eliminate the least-squares gradients, see
-#   [Condensing the gradients](https://scientificcomputing.github.io/sumfem/main/docs/high_peclet/03_two_point_fluxes.html#volumes-section-condensation).
-# - **Hybrid finite volume**: piecewise constants with unknowns on the facets,
-#   {py:class}`HybridFiniteVolumeHalfCell <rfbnics.cells.HybridFiniteVolumeHalfCell>`,
-#   see [Hybrid finite volumes](https://scientificcomputing.github.io/sumfem/main/docs/high_peclet/04_hybrid_finite_volumes.html).
-# - **Discontinuous**: discontinuous concentrations of degree one, with
+# - **Discontinuous FE**: discontinuous concentrations of degree one, with
 #   upwinding and weighted averages on the facets,
 #   {py:class}`DiscontinuousHalfCell <rfbnics.cells.DiscontinuousHalfCell>`,
 #   see [Discontinuous Galerkin with weighted averages](https://scientificcomputing.github.io/sumfem/main/docs/high_peclet/02_weighted_averages.html).
+# - **FV**: piecewise constants with upwind two-point fluxes and a
+#   non-orthogonal correction by least-squares gradients,
+#   {py:class}`FiniteVolumeHalfCell <rfbnics.cells.FiniteVolumeHalfCell>`,
+#   see [Two-point finite volumes](https://scientificcomputing.github.io/sumfem/main/docs/high_peclet/03_two_point_fluxes.html).
+# - **Condensed FV**: the FV half-cell, whose Newton
+#   steps eliminate the least-squares gradients, see
+#   [Condensing the gradients](https://scientificcomputing.github.io/sumfem/main/docs/high_peclet/03_two_point_fluxes.html#volumes-section-condensation).
+# - **Hybrid FV**: piecewise constants with unknowns on the facets,
+#   {py:class}`HybridFiniteVolumeHalfCell <rfbnics.cells.HybridFiniteVolumeHalfCell>`,
+#   see [Hybrid finite volumes](https://scientificcomputing.github.io/sumfem/main/docs/high_peclet/04_hybrid_finite_volumes.html).
 #
 # The finite volume half-cells need simplices, so we compare all of them on the
 # same mesh of triangles. The slowest flow lies far from the UCC limit, so the
@@ -722,14 +736,14 @@ def ucc_errors(run: dict[str, np.ndarray | float]) -> dict[str, float]:
 
 # +
 DISCRETIZATIONS = {
-    "continuous": (RedoxHalfCell, {}),
-    "finite volume": (FiniteVolumeHalfCell, {"inlet": ("Inlet",)}),
-    "condensed finite volume": (
+    "continuous FE": (RedoxHalfCell, {}),
+    "discontinuous FE": (DiscontinuousHalfCell, {"inlet": ("Inlet",)}),
+    "FV": (FiniteVolumeHalfCell, {"inlet": ("Inlet",)}),
+    "condensed FV": (
         FiniteVolumeHalfCell,
         {"inlet": ("Inlet",), "condense": True},
     ),
-    "hybrid finite volume": (HybridFiniteVolumeHalfCell, {"inlet": ("Inlet",)}),
-    "discontinuous": (DiscontinuousHalfCell, {"inlet": ("Inlet",)}),
+    "hybrid FV": (HybridFiniteVolumeHalfCell, {"inlet": ("Inlet",)}),
 }
 compared = {label: solve_with(cls, **options) for label, (cls, options) in DISCRETIZATIONS.items()}
 errors = {
@@ -751,20 +765,20 @@ for by_velocity in errors.values():
 # +
 representative = velocities[-1]
 columns = {"eta": "E(η)", "V2": "E(V²⁺)", "V3": "E(V³⁺)"}
-table = pd.DataFrame(
+table = pd.DataFrame.from_dict(
     {
         label: {
-            **{column: by_velocity[representative][name] for name, column in columns.items()},
-            "Time (s)": compared[label][representative]["seconds"],
+            **{
+                column: f"{by_velocity[representative][name]:.1e}"
+                for name, column in columns.items()
+            },
+            "Time (s)": f"{compared[label][representative]['seconds']:.0f}",
         }
         for label, by_velocity in errors.items()
-    }
-).T.rename_axis("Discretization")
-display(
-    table.style.format("{:.1e}", subset=list(columns.values())).format(
-        "{:.0f}", subset=["Time (s)"]
-    )
-)
+    },
+    orient="index",
+).rename_axis(columns="Discretization")
+display(table)
 # -
 
 # ## References

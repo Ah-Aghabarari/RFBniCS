@@ -383,9 +383,34 @@ assert largest_peclet > 1
 # brings. It charges the half-cell at the current density of the schedule
 # below. The potentials start at rest, so the current rises over the first
 # steps. After each step, the helper records the smallest V³⁺
-# concentration:
+# concentration.
+#
+# The helper copies the pressure solved above into the discretization of each
+# half-cell, so that both half-cells see the same flow. The piecewise constant
+# half-cell eliminates its least-squares gradients in each Newton step, which
+# leaves a far smaller system for the LU factorization; the eliminated and the
+# full system give the same steady states, see
+# {doc}`../paper_examples/ucc_limit_approach`. Within a time step, the
+# Jacobian changes little from one Newton iteration to the next, so each step
+# factorizes it at its first iteration and reuses the factorization in the
+# following ones, as the preconditioner of GMRES:
 
 # +
+petsc_options = {
+    "snes_linesearch_type": "bt",
+    "snes_max_it": 100,
+    "ksp_type": "gmres",
+    # GMRES converges on the true residual, the one Newton tests, rather than
+    # on the residual preconditioned by a reused factorization
+    "ksp_pc_side": "right",
+    "ksp_rtol": 1e-10,
+    "ksp_max_it": 200,
+    "snes_lag_preconditioner": 5,
+    "snes_lag_preconditioner_persists": False,
+    # Report why each Newton and each GMRES solve stops
+    "snes_converged_reason": None,
+    "ksp_converged_reason": None,
+}
 current_density = 60.0
 end_of_charge = 0.95
 vanadium = reservoir["V2"] + reservoir["V3"]
@@ -426,22 +451,26 @@ def charge_near_end(
     )
     conditions = charged.inlet_conditions("Inlet") if cls is RedoxHalfCell else []
     charged_disc = discrete.discretize(
-        [flow_system, outlet, charged.model, *conditions],
+        [charged.model, *conditions],
         discrete.DomainMaps({domain: marked}),
         max_quadrature_degree=4,
     )
-    solvers.Solver(charged_disc[flow_system], [outlet]).solve()
+    charged_disc.function(p).interpolate(disc.function(p))
     charged.initialize(charged_disc)
     v3 = charged_disc.function(charged.concentrations["V3"])
+    eliminated = (
+        {"condensed": list(charged.gradients.values())} if cls is FiniteVolumeHalfCell else {}
+    )
     simulation = solvers.Simulation(
         charged_disc,
         charged.model,
         conditions,
         clock=symbolic.Clock(domain, dt=dt),
         scheme=solvers.BDF(1),
-        petsc_options={"snes_linesearch_type": "bt", "snes_max_it": 100},
+        petsc_options=petsc_options,
         factorize_equations=True,
         time_scale=dt,
+        **eliminated,
     )
     smallest: list[tuple[float, float]] = []
     for step in range(steps):
@@ -532,10 +561,11 @@ simulation = solvers.Simulation(
     [],
     clock=clock,
     scheme=solvers.BDF(1),
-    petsc_options={"snes_linesearch_type": "bt", "snes_max_it": 100},
+    petsc_options=petsc_options,
     check_units=True,
     factorize_equations=True,
     time_scale=largest_step,
+    condensed=list(cell.gradients.values()),
 )
 # -
 

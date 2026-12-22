@@ -453,11 +453,29 @@ assert largest_peclet > 1
 # cells are larger, so the largest mesh Péclet number is larger too.
 #
 # The helper `charge_near_end` is that of {doc}`vanadium_half_cell_2d`, with
-# the channels and the flow of this demo. It stops after the step in which
-# V³⁺ first becomes negative, if it does, and returns the V³⁺ concentration
-# of the last step for a plot:
+# the channels and the flow of this demo. It copies the flow solved above into
+# the discretization of each half-cell, so that both half-cells see the same
+# velocity. It stops after the step in which V³⁺ first becomes negative, if it
+# does, and returns the V³⁺ concentration of the last step for a plot. Both
+# half-cells reuse the factorization over the Newton iterations of a step, see
+# the note on the schedule below:
 
 # +
+petsc_options = {
+    "snes_linesearch_type": "bt",
+    "snes_max_it": 100,
+    "ksp_type": "gmres",
+    # GMRES converges on the true residual, the one Newton tests, rather than
+    # on the residual preconditioned by a reused factorization
+    "ksp_pc_side": "right",
+    "ksp_rtol": 1e-10,
+    "ksp_max_it": 200,
+    "snes_lag_preconditioner": 5,
+    "snes_lag_preconditioner_persists": False,
+    # Report why each Newton and each GMRES solve stops
+    "snes_converged_reason": None,
+    "ksp_converged_reason": None,
+}
 current_density = 60.0
 end_of_charge = 0.95
 vanadium = reservoir["V2"] + reservoir["V3"]
@@ -505,12 +523,11 @@ def charge_near_end(
     )
     conditions = half.inlet_conditions("Inlet") if cls is RedoxHalfCell else []
     half_disc = discrete.discretize(
-        [*flow_systems, *flow_bcs, half.model, *conditions],
+        [half.model, *conditions],
         discrete.DomainMaps({domain: marked}),
         max_quadrature_degree=4,
     )
-    for system in flow_systems:
-        solvers.Solver(half_disc[system], flow_bcs).solve()
+    half_disc.function(u).interpolate(disc.function(u))
     half.balance_currents(half_disc)
     half.initialize(half_disc)
     v3 = half_disc.function(half.concentrations["V3"])
@@ -520,7 +537,7 @@ def charge_near_end(
         conditions,
         clock=symbolic.Clock(domain, dt=dt),
         scheme=solvers.BDF(1),
-        petsc_options={"snes_linesearch_type": "bt", "snes_max_it": 100},
+        petsc_options=petsc_options,
         factorize_equations=True,
         time_scale=dt,
     )
@@ -644,20 +661,10 @@ if MPI.COMM_WORLD.rank == 0:
 # iterations as the preconditioner of GMRES. We do not reuse it across steps:
 # the step size changes by orders of magnitude between the parts of the
 # schedule, and a factorization from a step of another size is a poor
-# preconditioner. The helper above factorizes anew in every Newton iteration
-# instead, as its current changes at every step of the ramp.
+# preconditioner. The helper above reuses its factorizations in the same way.
 # ```
 
 # +
-petsc_options = {
-    "snes_linesearch_type": "bt",
-    "snes_max_it": 100,
-    "ksp_type": "gmres",
-    "ksp_rtol": 1e-10,
-    "ksp_max_it": 200,
-    "snes_lag_preconditioner": 5,
-    "snes_lag_preconditioner_persists": False,
-}
 cell.balance_currents(disc)
 cell.initialize(disc)
 schedule = (
