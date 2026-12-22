@@ -456,14 +456,9 @@ assert largest_peclet > 1
 # the channels and the flow of this demo. It copies the flow solved above into
 # the discretization of each half-cell, so that both half-cells see the same
 # velocity. It stops after the step in which V³⁺ first becomes negative, if it
-# does, and returns the V³⁺ concentration of the last step for a plot.
-#
-# The piecewise constant half-cell eliminates its least-squares gradients in
-# each Newton step, which leaves a far smaller system for the LU
-# factorization. The eliminated and the full system give the same steady
-# states, see {doc}`../paper_examples/ucc_limit_approach`. Both half-cells
-# reuse the factorization over the Newton iterations of a step, see the note
-# on the schedule below:
+# does, and returns the V³⁺ concentration of the last step for a plot. Both
+# half-cells reuse the factorization over the Newton iterations of a step, see
+# the note on the schedule below:
 
 # +
 petsc_options = {
@@ -536,7 +531,6 @@ def charge_near_end(
     half.balance_currents(half_disc)
     half.initialize(half_disc)
     v3 = half_disc.function(half.concentrations["V3"])
-    eliminated = {"condensed": list(half.gradients.values())} if cls is FiniteVolumeHalfCell else {}
     simulation = solvers.Simulation(
         half_disc,
         half.model,
@@ -546,7 +540,6 @@ def charge_near_end(
         petsc_options=petsc_options,
         factorize_equations=True,
         time_scale=dt,
-        **eliminated,
     )
     smallest: list[tuple[float, float]] = []
     for step in range(steps):
@@ -692,7 +685,6 @@ simulation = solvers.Simulation(
     check_units=True,
     factorize_equations=True,
     time_scale=largest_step,
-    condensed=list(cell.gradients.values()),
 )
 # -
 
