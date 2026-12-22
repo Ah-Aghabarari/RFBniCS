@@ -470,6 +470,9 @@ petsc_options = {
     "snes_linesearch_type": "bt",
     "snes_max_it": 100,
     "ksp_type": "gmres",
+    # GMRES converges on the true residual, the one Newton tests, rather than
+    # on the residual preconditioned by a reused factorization
+    "ksp_pc_side": "right",
     "ksp_rtol": 1e-10,
     "ksp_max_it": 200,
     "snes_lag_preconditioner": 5,
