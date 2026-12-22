@@ -42,6 +42,34 @@ jobs:
           mkdir -p ~/.config/ffcx
           echo '{"sum_factorization": "never"}' > ~/.config/ffcx/ffcx_options.json
 
+      - name: Fingerprint the form compilers
+        # The compiled forms depend on the exact code of Basix, DOLFINx, FFCx
+        # and UFL. Only DOLFINx records its commit; the RECORD of each pip
+        # install holds the hash of every installed file
+        id: fenics
+        run: |
+          python3 - <<'EOF' >> "$GITHUB_OUTPUT"
+          import hashlib
+          import importlib.metadata as metadata
+
+          import dolfinx
+
+          digest = hashlib.sha256(dolfinx.common.git_commit_hash.encode())
+          for name in ("fenics-basix", "fenics-dolfinx", "fenics-ffcx", "fenics-ufl"):
+              digest.update(metadata.distribution(name).read_text("RECORD").encode())
+          print(f"hash={digest.hexdigest()[:16]}")
+          EOF
+
+      - name: Restore the compiled forms
+        # A saved cache is immutable, so each run saves a new one under its run
+        # ID, with the forms it adds, and restores the latest of the same
+        # compilers
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/fenics
+          key: fenics-jit-${{ steps.fenics.outputs.hash }}-${{ github.run_id }}
+          restore-keys: fenics-jit-${{ steps.fenics.outputs.hash }}-
+
       - name: Check the formatting and the lints
         run: |
           ruff check .
