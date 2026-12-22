@@ -90,122 +90,23 @@ class HalfCell(abc.ABC):
 
     The unknowns are the potential :math:`\phi_s` of the solid and
     :math:`\phi_l` of the electrolyte, and the concentration :math:`c_k` of
-    every ion with a reservoir concentration. In the porous electrode, of
-    porosity :math:`\varepsilon` and specific area :math:`a`, charge is
-    conserved in the solid and the electrolyte, which exchange the current
-    :math:`a i` of the reaction, and each ion is stored, transported and
-    produced:
+    every ion with a reservoir concentration. They follow the balances
+    :eq:`redox-half-cell`. The one ion without a reservoir concentration,
+    the balanced ion, follows from electroneutrality, and its balance holds
+    by :eq:`redox-half-cell-charge-sum`. Each subclass discretizes the
+    balances, and keeps :eq:`redox-half-cell-charge-sum` exactly or not.
 
-    .. math::
-       :label: redox-half-cell
-
-       \begin{aligned}
-         -\nabla \cdot (\sigma_\text{eff} \nabla \phi_s) + a i &= 0, \\
-         \nabla \cdot \mathbf{i}_l - a i &= 0, \\
-         \varepsilon \frac{\partial c_k}{\partial t}
-           + \nabla \cdot \mathbf{N}_k &= \nu_k \frac{a i}{n F}, \\
-         \sum_k z_k c_k &= 0.
-       \end{aligned}
-
-    The terms are those of the components of the cell:
-
-    - :math:`\sigma_\text{eff}`, the effective conductivity of the solid,
-      :meth:`PorousElectrode.effective_conductivity
-      <rfbnics.materials.PorousElectrode.effective_conductivity>`;
-    - :math:`\mathbf{i}_l`, the current density of the electrolyte,
-      :eq:`electrolyte-current`;
-    - :math:`\mathbf{N}_k`, the Nernst-Planck flux of the ion of charge
-      :math:`z_k`, :eq:`nernst-planck-flux`, with the superficial velocity
-      :math:`\mathbf{u}` of the electrolyte;
-    - :math:`i`, the interfacial current density of the couple,
-      :eq:`butler-volmer-couple`, at the bulk concentrations, or with a
-      ``mass_transfer`` at the surface concentrations of
-      :eq:`mass-transfer-balance`;
-    - :math:`\nu_k` and :math:`n`, the coefficient of the ion in the
-      reaction of the couple, negative for a reactant, positive for a
-      product and zero for an ion that takes no part, and the number of
-      electrons, see :class:`~sumfem.electrochemistry.RedoxCouple`.
-
-    The one ion without a reservoir concentration, the balanced ion
-    :math:`b`, follows from electroneutrality, the last equation. In free
-    channels, :math:`\varepsilon = 1` and there is no reaction or solid.
-
-    The charge equation of the electrolyte is not independent of the ion
-    balances. The current is the charge that the ions carry,
-    :math:`\mathbf{i}_l = F \sum_k z_k \mathbf{N}_k`, see
-    :eq:`ion-current`. The storage drops out of the weighted sum by
-    electroneutrality, and the sources of the reaction sum to its current
-    :math:`a i`, as the reaction conserves charge. The balances of all ions,
-    weighted by :math:`z_k F`, therefore sum to the charge equation:
-
-    .. math::
-       :label: redox-half-cell-charge-sum
-
-       \begin{aligned}
-         \sum_k z_k F \left( \varepsilon \frac{\partial c_k}{\partial t}
-           + \nabla \cdot \mathbf{N}_k - \nu_k \frac{a i}{n F} \right)
-           &= \nabla \cdot \mathbf{i}_l - a i.
-       \end{aligned}
-
-    The PDEs that the cell solves have no balance of ion :math:`b`, as
-    electroneutrality gives its concentration. Its balance holds
-    nonetheless: the cell solves the charge equation and the balances of the
-    transported ions, and by :eq:`redox-half-cell-charge-sum` these imply
-    the balance of ion :math:`b`. Each subclass discretizes the balances,
-    and keeps :eq:`redox-half-cell-charge-sum` exactly or not.
-
-    By default, the cell is galvanostatic, with the current density
-    :math:`j` of the cell through the membrane, positive on discharge. On discharge the
-    couple is oxidized in the negative half-cell, :math:`s = 1`, and reduced
-    in the positive one, :math:`s = -1`. With the outward normal
-    :math:`\mathbf{n}`, the current enters the solid at the current
-    collector and leaves the electrolyte at the membrane,
-
-    .. math::
-       :label: redox-half-cell-boundary
-
-       \begin{aligned}
-         \sigma_{\text{eff}} \nabla \phi_s \cdot \mathbf{n} &= s j r
-           && \text{at the current collector}, \\
-         \mathbf{i}_l \cdot \mathbf{n} &= s j
-           && \text{at the membrane}, \\
-         \mathbf{N}_\text{H} \cdot \mathbf{n} &= \frac{s j}{z_\text{H} F}
-           && \text{at the membrane, with a proton flux}, \\
-         (\mathbf{N}_k - \mathbf{u} c_k) \cdot \mathbf{n} &= 0
-           && \text{at an outlet},
-       \end{aligned}
-
-    where the ratio :math:`r` of the membrane area to the collector area
-    makes the total currents equal, see :meth:`balance_currents`. Other
-    boundaries carry no flux. These conditions determine the potentials up
-    to a common constant, which, in two and three dimensions, the mean of
-    :math:`\phi_l` over the membrane :math:`\Gamma_m` fixes,
-
-    .. math::
-       :label: redox-half-cell-gauge
-
-       \begin{aligned}
-         \int_{\Gamma_m} \phi_l \,\mathrm{d}s &= 0,
-       \end{aligned}
-
-    with a Lagrange multiplier :math:`\lambda`, a Real field on the membrane's
-    facets, :attr:`gauge`.
-
-    With an applied voltage :math:`V`, the cell is potentiostatic instead,
-    as in Section II C 2 of `Aghabarari et al., 2026
-    <https://arxiv.org/abs/2610.01840>`_. The solid is grounded at the
-    current collector, and the electrolyte is held at the membrane,
-
-    .. math::
-       :label: redox-half-cell-potentiostatic
-
-       \begin{aligned}
-         \phi_s &= 0 && \text{at the current collector}, \\
-         \phi_l &= -V && \text{at the membrane}.
-       \end{aligned}
-
-    These are the Dirichlet conditions of :meth:`potential_conditions`. The
-    current then follows from the solution, see :meth:`current_density`.
+    By default, the half-cell is galvanostatic, with the current density
+    :math:`j` of the battery through the membrane, positive on discharge,
+    and the conditions :eq:`redox-half-cell-boundary`. The ratio :math:`r`
+    of the membrane area to the collector area makes the total currents
+    equal, see :meth:`balance_currents`. In two and three dimensions, the
+    gauge :eq:`redox-half-cell-gauge` fixes the potentials, with a Lagrange
+    multiplier :math:`\lambda`, :attr:`gauge`. With an applied voltage
+    :math:`V`, the half-cell is potentiostatic instead,
+    :eq:`redox-half-cell-potentiostatic`, with the Dirichlet conditions of
+    :meth:`potential_conditions`. The current then follows from the
+    solution, see :meth:`current_density`.
 
     The model, :attr:`model`, is the sum of:
 
@@ -1343,7 +1244,9 @@ class FiniteVolumeHalfCell(HalfCell):
     cells. With a flow, the divergence correction adds a source in each
     cell, which offsets the divergence of the discrete flow. Charge is
     conserved over the whole cell, and weakly on the support of each test
-    function of the potential, see :eq:`electrolyte-conduction-jumps`.
+    function of the potential, see
+    :meth:`ElectrolyteConduction.residual
+    <sumfem.electrochemistry.ElectrolyteConduction.residual>`.
 
     The balance of an ion, ``"<name>_<ion>"``, sums the transport
     ``"<name>_<ion>_transport"`` and the storage, as in
@@ -1501,10 +1404,10 @@ class HybridFiniteVolumeHalfCell(HalfCell):
     The concentrations are piecewise constants on simplices, each with an
     unknown on every facet, :attr:`facet_concentrations`. A
     :class:`~sumfem.electrochemistry.HybridNernstPlanck` transports each ion,
-    with the diffusion of :eq:`fv-hybrid-diffusion`, and the current of the
-    electrolyte takes the gradients of the facet unknowns. The balance of an
-    ion, ``"<name>_<ion>"``, sums the transport ``"<name>_<ion>_transport"``
-    and the storage.
+    with the diffusion of :class:`~sumfem.models.HybridDiffusion`, and the
+    current of the electrolyte takes the gradients of the facet unknowns. The
+    balance of an ion, ``"<name>_<ion>"``, sums the transport
+    ``"<name>_<ion>_transport"`` and the storage.
 
     On the inlet, the facet unknowns are fixed at the reservoir
     concentrations, see :meth:`inlet_conditions`. A flux through the
@@ -1519,7 +1422,7 @@ class HybridFiniteVolumeHalfCell(HalfCell):
         electrode: The porous electrode, see :class:`HalfCell`.
         inlet: Facet markers of the inlet. Empty for none.
         stabilization: The stabilization :math:`\alpha` of
-            :eq:`fv-hybrid-stabilization`.
+            :class:`~sumfem.models.HybridStabilization`.
         options: The other arguments of :class:`HalfCell`.
 
     Raises:
@@ -1712,7 +1615,9 @@ class DiscontinuousHalfCell(HalfCell):
       test function, and remain.
 
     The cell therefore adds the sum of the symmetry terms to the charge,
-    whose other terms are those of :eq:`electrolyte-conduction`, see
+    whose other terms are those of
+    :meth:`ElectrolyteConduction.residual
+    <sumfem.electrochemistry.ElectrolyteConduction.residual>`, see
     :meth:`_create_charge_facets`.
 
     The test functions of each ion include the indicator of every cell, so
@@ -1720,7 +1625,8 @@ class DiscontinuousHalfCell(HalfCell):
     correction adds a source in each cell, which offsets the divergence of
     the discrete flow. Charge is conserved over the whole cell, with
     :math:`v = 1`, and weakly on the support of each test function, see
-    :eq:`electrolyte-conduction-jumps`.
+    :meth:`ElectrolyteConduction.residual
+    <sumfem.electrochemistry.ElectrolyteConduction.residual>`.
 
     At the inlet, the reservoir concentrations are boundary values. They
     enter through integrals over the inlet facets: Nitsche's terms of the
