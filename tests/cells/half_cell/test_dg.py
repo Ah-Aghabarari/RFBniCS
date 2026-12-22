@@ -107,12 +107,10 @@ def fit_markers(cell, ion: str) -> set[int]:
     return ids
 
 
-def test_the_membrane_is_a_wall_of_the_fit_of_ions_that_do_not_cross_it(reference):
-    """Ions neither cross the membrane nor, in a supported electrolyte,
-    migrate, so they have no flux of diffusion there, and the fit of their
-    gradients takes the membrane as a wall. Protons that cross the membrane,
-    and the ions of a dilute electrolyte, which migrate, have no condition
-    there."""
+def test_the_fit_has_no_condition_on_the_membrane(reference):
+    """The fit of every gradient takes no normal derivative on the walls, and
+    no condition on the membrane, in a dilute and in a supported electrolyte
+    alike, so that the two share their fit."""
     domain = Domain("cell", "tetrahedron")
     membrane = set(domain.marker_ids(["Membrane"], "facet"))
     walls = set(domain.marker_ids(["Walls"], "facet"))
@@ -124,12 +122,13 @@ def test_the_membrane_is_a_wall_of_the_fit_of_ions_that_do_not_cross_it(referenc
         conductivity=500.0 * syu.siemens / syu.m,
         proton_flux="H",
     )
-    dilute = reference.half_cell(domain, cls=FiniteVolumeHalfCell, walls=("Walls",))
-    assert membrane | walls <= fit_markers(supported, "V2")
-    assert walls <= fit_markers(supported, "H")
-    assert not membrane & fit_markers(supported, "H")
-    assert walls <= fit_markers(dilute, "V2")
-    assert not membrane & fit_markers(dilute, "V2")
+    dilute = reference.half_cell(
+        domain, cls=FiniteVolumeHalfCell, walls=("Walls",), proton_flux="H"
+    )
+    for cell in (supported, dilute):
+        for ion in ("V2", "H"):
+            assert walls <= fit_markers(cell, ion)
+            assert not membrane & fit_markers(cell, ion)
 
 
 def test_the_options_of_discontinuous_concentrations(reference):

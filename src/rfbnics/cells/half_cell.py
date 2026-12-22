@@ -1355,19 +1355,19 @@ class FiniteVolumeHalfCell(HalfCell):
     freedom is fixed, as piecewise constants belong to the cells, so the cell
     has no ``inlet_conditions``.
 
-    On a wall, no ion has a flux of diffusion, so the fit gives the gradients no
-    normal component there. The walls are the current collector, an outlet,
-    and the facets marked ``walls``. The fit has no condition on other
-    boundary facets, so mark every closed wall.
-
-    The membrane carries current but no flux of the ions, apart from the
-    protons of a proton flux. In a
-    :class:`~sumfem.electrochemistry.SupportedElectrolyte`, the ions do not
-    migrate, :eq:`supported-flux`, so an ion without a flux through the
-    membrane has no flux of diffusion there either, and the membrane is a
-    wall of its fit. In other electrolytes, the ions migrate, and their
-    diffusion balances the migration at the membrane, so the fit has no
-    condition there.
+    The fit of each gradient takes no normal derivative on the outlet, the
+    current collector and the facets marked ``walls``, see
+    :class:`~sumfem.electrochemistry.FiniteVolumeNernstPlanck`. At the outlet,
+    the flow carries the ions out, and the model assumes no diffusive flux, as
+    the flow dominates there. The collector and the walls carry neither flow
+    nor current, so no drift crosses them, and their zero flux is a zero normal
+    derivative. The fit has no condition on the membrane, in a dilute and in a
+    supported electrolyte alike, so that the full model and its limit of excess
+    supporting electrolyte share their fit. A condition from the balance of
+    diffusion and migration at the membrane would ask for the normal derivative
+    of a boundary layer far thinner than the cells, e.g. while the current sets
+    in. The fit has no condition on other boundary facets either, so mark every
+    closed wall.
 
     Args:
         domain: The domain of the cell, of simplices.
@@ -1462,31 +1462,13 @@ class FiniteVolumeHalfCell(HalfCell):
         """
         name, e, inlet = self._name, self._electrolyte, self._inlet_markers
         regions = tuple(region for _, region in self._regions)
-        walls = tuple(
+        # The fit takes no normal derivative on the outlet, the collector and
+        # the walls, and no condition on the membrane, see the class
+        no_derivative = tuple(
             marker
-            for marker in (*(self._collector or ()), *self._outlet, *self._walls)
+            for marker in (*self._outlet, *(self._collector or ()), *self._walls)
             if marker not in inlet
         )
-        membrane = tuple(
-            marker
-            for marker in (self._membrane or ())
-            if marker not in inlet and marker not in walls
-        )
-
-        def ion_walls(ion: str) -> tuple[str, ...]:
-            """Return the walls of an ion's fit, see the class.
-
-            Args:
-                ion: The name of the ion.
-
-            Returns:
-                The facet markers of the walls.
-            """
-            crosses = ion == self._proton_flux
-            if isinstance(e, SupportedElectrolyte) and not crosses:
-                return walls + membrane
-            return walls
-
         return {
             f"{name}_{ion}": FiniteVolumeNernstPlanck(
                 f"{name}_{ion}_transport",
@@ -1497,9 +1479,9 @@ class FiniteVolumeHalfCell(HalfCell):
                 gradient,
                 self._domain.centroids,
                 velocity,
-                inlet,
-                self._inlet[ion] if inlet else None,
-                ion_walls(ion),
+                inlet=inlet,
+                inlet_value=self._inlet[ion] if inlet else None,
+                outlets=no_derivative,
             )
             for ion, gradient in self.gradients.items()
         }
