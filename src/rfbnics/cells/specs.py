@@ -124,26 +124,10 @@ class FlowSpec:
     enters its electrode at the inlet with the superficial velocity
     :math:`v_\text{in}` and the concentrations :math:`c_k^\text{in}` of its
     tank, and leaves at the outlet, held at the pressure
-    :math:`p_\text{out}`, with the flow,
-
-    .. math::
-       :label: full-cell-flow
-
-       \begin{aligned}
-         -\mathbf{u} \cdot \mathbf{n} &= v_\text{in}
-           && \text{at the inlet}, \\
-         -\mathbf{N}_k \cdot \mathbf{n} &= v_\text{in} c_k^\text{in}
-           && \text{at the inlet}, \\
-         p &= p_\text{out}
-           && \text{at the outlet}, \\
-         (\mathbf{N}_k - \mathbf{u} c_k) \cdot \mathbf{n} &= 0
-           && \text{at the outlet},
-       \end{aligned}
-
-    with the superficial velocity :math:`\mathbf{u}` of the electrode and
-    the Nernst-Planck flux :math:`\mathbf{N}_k` of each ion. The inlet holds
-    the flux of the ions, the flow's, rather than their concentration as
-    Shah et al. do, so that the cell takes in exactly what its tank gives.
+    :math:`p_\text{out}`, :eq:`full-cell-flow`. The inlet holds the flux of
+    the ions, rather than their concentration as `Shah et al. (2008)
+    <https://doi.org/10.1016/j.electacta.2008.05.067>`_ do, so that the full
+    cell takes in exactly what its tank gives.
 
     Attributes:
         inlet_velocity: The superficial velocity at the inlets of both
