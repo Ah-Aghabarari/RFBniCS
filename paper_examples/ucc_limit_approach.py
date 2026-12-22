@@ -24,38 +24,42 @@
 #
 # The electrolyte holds the ions $\mathrm{V^{2+}}$, $\mathrm{V^{3+}}$,
 # $\mathrm{H^+}$, $\mathrm{HSO_4^-}$ and $\mathrm{SO_4^{2-}}$, of
-# concentrations $c_k$ and charge numbers $z_k$. Each ion but sulfate is
-# conserved, and charge is conserved in the electrolyte and in the solid, Eq.
-# (26) of the paper:
-#
-# $$
-# \begin{aligned}
-#   \varepsilon \frac{\partial c_k}{\partial t} + \nabla \cdot \mathbf{N}_k &= s_k, \\
-#   \nabla \cdot \mathbf{i}_l &= a i_F, \\
-#   -\nabla \cdot (\sigma_{\text{eff}} \nabla \phi_s) &= -a i_F, \\
-#   \sum_k z_k c_k &= 0.
-# \end{aligned}
-# $$ (approach-half-cell)
-#
-# The Nernst-Planck fluxes $\mathbf{N}_k$ carry the ions with the Darcy
-# velocity of Eq. (23) of the paper, and the Butler-Volmer current density
-# $i_F$ depends on the surface concentrations, set by the mass transfer to the
-# fibers {footcite}`Krishnamurthy2011`.
+# concentrations $c_k$ and charge numbers $z_k$. The half-cell is that of the
+# {doc}`model <../docs/model/half_cell>`, Eq. (26) of the paper: each ion but
+# sulfate is conserved, sulfate follows from electroneutrality, and charge is
+# conserved in the electrolyte and in the solid, {eq}`redox-half-cell`. The
+# Nernst-Planck fluxes {eq}`nernst-planck-flux` carry the ions with the
+# velocity of Darcy flow, {eq}`darcy-flow`, Eq. (23) of the paper. The
+# interfacial current density $i$ follows Butler-Volmer kinetics,
+# {eq}`butler-volmer-couple`, at the surface concentrations that the mass
+# transfer to the fibers sets, {eq}`mass-transfer-balance` and
+# {eq}`mass-transfer-correlation` {footcite}`Krishnamurthy2011`.
 #
 # In the UCC limit, the concentrations equal the inlet concentrations
-# throughout the felt and are no longer unknowns. Only the charge balances
-# remain, Eq. (43) of the paper:
+# throughout the felt and are no longer unknowns. Only the charge balances of
+# {eq}`redox-half-cell` remain, Eq. (43) of the paper:
 #
 # $$
 # \begin{aligned}
-#   -\nabla \cdot (\sigma_{\text{eff}} \nabla \phi_s) &= -a i_F, \\
-#   -\nabla \cdot (\kappa_{\text{eff}} \nabla \phi_l) &= a i_F.
+#   -\nabla \cdot (\sigma_{\text{eff}} \nabla \phi_s) &= -a i, \\
+#   -\nabla \cdot (\kappa_{\text{eff}} \nabla \phi_l) &= a i.
 # \end{aligned}
 # $$ (approach-ucc)
 #
-# Here $i_F = 2 i_0 \sinh(F \eta / (2 R T))$, and the effective ionic
-# conductivity $\kappa_{\text{eff}}$, the exchange current density $i_0$ and
-# the equilibrium potential are evaluated at the inlet concentrations.
+# Here $\kappa_{\text{eff}}$ is the ionic conductivity {eq}`ionic-conductivity`
+# at the inlet concentrations. With one electron, equal transfer coefficients
+# of one half, and the inlet concentrations at the surface,
+# {eq}`butler-volmer-couple` becomes
+#
+# $$
+# \begin{aligned}
+#   i &= 2 i_0 \sinh\left( \frac{F (\phi_s - \phi_l - E_{\text{eq}})}{2 R T}
+#     \right),
+# \end{aligned}
+# $$ (approach-ucc-kinetics)
+#
+# with the exchange current density $i_0$ and the equilibrium potential
+# $E_{\text{eq}}$ of the inlet concentrations.
 #
 # We import the relevant packages:
 
@@ -68,9 +72,11 @@ from mpi4py import MPI
 import dolfinx.fem
 import matplotlib.pyplot as plt
 import numpy as np
+import pandas as pd
 import scipy.constants
 import sympy.physics.units as syu
 import ufl
+from IPython.display import display
 from sumfem import discrete, solvers, symbolic
 from sumfem.electrochemistry import Electrolyte, FiberCorrelation, Ion
 from sumfem.models import BoundaryFlux, Conduction, Darcy, FibrousMedium, Source
@@ -241,7 +247,7 @@ couple = RedoxCouple("V2", "V3", **values(KINETICS), oxidation_on_discharge=True
 # -
 
 # The {py:class}`RedoxHalfCell <rfbnics.cells.RedoxHalfCell>` of
-# {eq}`approach-half-cell` combines them in the velocity of the flow, with the
+# {eq}`redox-half-cell` combines them in the velocity of the flow, with the
 # mass transfer of
 # {py:class}`FiberCorrelation <sumfem.electrochemistry.FiberCorrelation>`. With
 # the current density given at both boundaries, the potentials are determined
@@ -411,7 +417,8 @@ full = {velocity: solve_full(velocity) for velocity in velocities}
 
 # ## Solution in the UCC limit
 #
-# The parameters of {eq}`approach-ucc` follow from the inlet concentrations by
+# The parameters of {eq}`approach-ucc` and {eq}`approach-ucc-kinetics` follow
+# from the inlet concentrations by
 # Eqs. (9), (14) and (16) of the paper, with SciPy's constants:
 
 # +
@@ -529,26 +536,41 @@ plt.show()
 
 # ## Discretizations of the concentrations
 #
-# The steady states above take continuous concentrations,
-# {py:class}`RedoxHalfCell <rfbnics.cells.RedoxHalfCell>`. RFBniCS has three
-# more discretizations of them: piecewise constants with an upwind finite
-# volume scheme, {py:class}`FiniteVolumeHalfCell <rfbnics.cells.FiniteVolumeHalfCell>`,
-# whose least-squares gradients each Newton step can also eliminate;
-# piecewise constants with facet unknowns,
-# {py:class}`HybridFiniteVolumeHalfCell <rfbnics.cells.HybridFiniteVolumeHalfCell>`;
-# and discontinuous concentrations of degree one,
-# {py:class}`DiscontinuousHalfCell <rfbnics.cells.DiscontinuousHalfCell>`. The
-# finite volume half-cells need simplices, so we compare all of them on the
-# same mesh of triangles. The helper below builds the models of this example on
-# a domain of triangles, runs the half-cell to its steady state at each inlet
-# velocity, and returns the profiles along the line and the time of each run:
+# The steady states above take continuous concentrations. RFBniCS has five
+# discretizations of the concentrations, each shown on a problem of advection
+# and diffusion in the sumfem documentation:
+#
+# - **Continuous**: Lagrange elements,
+#   {py:class}`RedoxHalfCell <rfbnics.cells.RedoxHalfCell>`, see
+#   [Continuous Galerkin](https://scientificcomputing.github.io/sumfem/main/docs/high_peclet/01_continuous_galerkin.html).
+# - **Finite volume**: piecewise constants with upwind two-point fluxes and a
+#   non-orthogonal correction by least-squares gradients,
+#   {py:class}`FiniteVolumeHalfCell <rfbnics.cells.FiniteVolumeHalfCell>`,
+#   see [Two-point finite volumes](https://scientificcomputing.github.io/sumfem/main/docs/high_peclet/03_two_point_fluxes.html).
+# - **Condensed finite volume**: the finite volume half-cell, whose Newton
+#   steps eliminate the least-squares gradients, see
+#   [Condensing the gradients](https://scientificcomputing.github.io/sumfem/main/docs/high_peclet/03_two_point_fluxes.html#volumes-section-condensation).
+# - **Hybrid finite volume**: piecewise constants with unknowns on the facets,
+#   {py:class}`HybridFiniteVolumeHalfCell <rfbnics.cells.HybridFiniteVolumeHalfCell>`,
+#   see [Hybrid finite volumes](https://scientificcomputing.github.io/sumfem/main/docs/high_peclet/04_hybrid_finite_volumes.html).
+# - **Discontinuous**: discontinuous concentrations of degree one, with
+#   upwinding and weighted averages on the facets,
+#   {py:class}`DiscontinuousHalfCell <rfbnics.cells.DiscontinuousHalfCell>`,
+#   see [Discontinuous Galerkin with weighted averages](https://scientificcomputing.github.io/sumfem/main/docs/high_peclet/02_weighted_averages.html).
+#
+# The finite volume half-cells need simplices, so we compare all of them on the
+# same mesh of triangles. The slowest flow lies far from the UCC limit, so the
+# comparison leaves it out. The helper below builds the models of this example
+# on a domain of triangles, runs the half-cell to its steady state at each
+# faster inlet velocity, and returns the profiles along the line and the time
+# of each run:
 
 
 # +
 def solve_with(
     cls: type[HalfCell], condense: bool = False, **options
 ) -> dict[float, dict[str, np.ndarray | float]]:
-    """Run a discretization of the half-cell to its steady state at each inlet velocity.
+    """Run a discretization of the half-cell to steady states above the slowest flow.
 
     Args:
         cls: The class of the half-cell.
@@ -557,9 +579,9 @@ def solve_with(
         options: More arguments of the half-cell, e.g. its inlet.
 
     Returns:
-        For each inlet velocity: the coordinate y along the line, the
-        concentrations of V2+ and V3+ there, and the time of the run to the
-        steady state, in s.
+        For each inlet velocity but the slowest: the coordinate y along the
+        line, the concentrations of V2+ and V3+ and the overpotential there,
+        and the time of the run to the steady state, in s.
     """
     triangles = symbolic.Domain("felt", "triangle", length_scale=p["width"])
     mesh = meshes.create_rectangle(25, 100, p["width"], p["height"], cell_type="triangle")
@@ -628,7 +650,7 @@ def solve_with(
         **eliminated,
     )
     runs = {}
-    for velocity in velocities:
+    for velocity in velocities[1:]:
         start = time.perf_counter()
         discretized.set({speed: velocity})
         flow_steps.solve()
@@ -640,10 +662,20 @@ def solve_with(
         )
         stepper.run_until(steady, (min(0.1 * 2**k, 1e5) for k in range(200)))
         run = {"seconds": time.perf_counter() - start}
-        for name in ("V2", "V3"):
-            points, along = evaluate_over_line(
-                discretized.function(half_cell.concentrations[name]), *line, points_along
+        space = discretized.function(half_cell.phi_s).function_space
+        overpotential = dolfinx.fem.Function(space)
+        overpotential.interpolate(
+            dolfinx.fem.Expression(
+                discretized[half_cell.reaction.overpotential()],
+                space.element.interpolation_points,
             )
+        )
+        for name, function in (
+            ("V2", discretized.function(half_cell.concentrations["V2"])),
+            ("V3", discretized.function(half_cell.concentrations["V3"])),
+            ("eta", overpotential),
+        ):
+            points, along = evaluate_over_line(function, *line, points_along)
             run["y"], run[name] = points[:, 1], along[:, 0]
         runs[velocity] = run
     return runs
@@ -651,8 +683,42 @@ def solve_with(
 
 # -
 
-# We run the five discretizations, and print the extreme concentrations and
-# the time of each run, for each inlet velocity:
+# We measure each discretization against the UCC solution {eq}`approach-ucc`
+# along the line $x = W/2$. The UCC overpotential $\eta_{\text{UCC}}$ is that
+# of the solution above, and the UCC concentrations are the inlet
+# concentrations. For the overpotential and both concentrations $q$, the
+# relative error is
+#
+# $$
+# \begin{aligned}
+#   E(q) &= \frac{\| q - q_{\text{UCC}} \|}{\| q_{\text{UCC}} \|},
+# \end{aligned}
+# $$ (approach-ucc-error)
+#
+# with the Euclidean norms of the values at the points of the line:
+
+
+# +
+def ucc_errors(run: dict[str, np.ndarray | float]) -> dict[str, float]:
+    """Compute the relative errors {eq}`approach-ucc-error` of a run.
+
+    Args:
+        run: The profiles of a run, as returned by `solve_with`.
+
+    Returns:
+        The relative error of the overpotential and of both concentrations.
+    """
+    limit = {"eta": ucc["eta"], "V2": inlet["V2"], "V3": inlet["V3"]}
+    errors = {}
+    for name, reference in limit.items():
+        reference = np.broadcast_to(reference, run[name].shape)
+        errors[name] = np.linalg.norm(run[name] - reference) / np.linalg.norm(reference)
+    return errors
+
+
+# -
+
+# We run the five discretizations:
 
 # +
 DISCRETIZATIONS = {
@@ -666,39 +732,39 @@ DISCRETIZATIONS = {
     "discontinuous": (DiscontinuousHalfCell, {"inlet": ("Inlet",)}),
 }
 compared = {label: solve_with(cls, **options) for label, (cls, options) in DISCRETIZATIONS.items()}
-for velocity in velocities:
-    print(f"v = {velocity:.1e} m/s")
-    for label, runs in compared.items():
-        run = runs[velocity]
-        print(
-            f"  {label:24s} V2 max {run['V2'].max():8.2f}, V3 min {run['V3'].min():8.2f} "
-            f"mol/m^3, {run['seconds']:6.1f} s"
-        )
+errors = {
+    label: {velocity: ucc_errors(run) for velocity, run in runs.items()}
+    for label, runs in compared.items()
+}
 # -
 
-# Above the slowest flow, all discretizations agree:
+# The faster the flow, the closer every discretization comes to the UCC limit:
 
-for velocity in velocities[1:]:
-    peaks = [runs[velocity]["V2"].max() for runs in compared.values()]
-    assert max(peaks) - min(peaks) < 0.5
+for by_velocity in errors.values():
+    for name in ("eta", "V2", "V3"):
+        along = [by_velocity[velocity][name] for velocity in velocities[1:]]
+        assert all(slower > faster for slower, faster in zip(along, along[1:], strict=False))
 
-# At the slowest flow, they differ in the thin layer at the inlet, which the
-# mesh resolves with few cells:
+# The table lists the errors {eq}`approach-ucc-error` of each discretization at
+# the representative velocity, and the time of its run to the steady state:
 
 # +
-figure, (left, right) = plt.subplots(1, 2, figsize=(10, 3.6), layout="constrained")
-slowest = min(velocities)
-for label, runs in compared.items():
-    left.plot(1e3 * runs[slowest]["y"], runs[slowest]["V2"], label=label)
-    right.plot(1e3 * runs[slowest]["y"], runs[slowest]["V3"], label=label)
-left.set_ylabel(r"Concentration of V$^{2+}$ (mol m$^{-3}$)")
-right.set_ylabel(r"Concentration of V$^{3+}$ (mol m$^{-3}$)")
-for axes in (left, right):
-    axes.set_xlim(0.0, 2.0)
-    axes.set_xlabel("Position from inlet to outlet, $y$ (mm)")
-    axes.grid(True)
-left.legend()
-plt.show()
+representative = velocities[-1]
+columns = {"eta": "E(η)", "V2": "E(V²⁺)", "V3": "E(V³⁺)"}
+table = pd.DataFrame(
+    {
+        label: {
+            **{column: by_velocity[representative][name] for name, column in columns.items()},
+            "Time (s)": compared[label][representative]["seconds"],
+        }
+        for label, by_velocity in errors.items()
+    }
+).T.rename_axis("Discretization")
+display(
+    table.style.format("{:.1e}", subset=list(columns.values())).format(
+        "{:.0f}", subset=["Time (s)"]
+    )
+)
 # -
 
 # ## References

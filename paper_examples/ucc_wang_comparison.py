@@ -22,22 +22,28 @@
 # ## Charge balances in the UCC limit
 #
 # At a high flow rate, the concentrations equal the inlet concentrations
-# throughout the electrode, so only the potentials of the solid, $\phi_s$, and
-# of the electrolyte, $\phi_l$, are unknowns. They exchange the Butler-Volmer
-# current density $i_F$ on the specific area $a$, Eq. (44) of the paper:
+# throughout the electrode. Of the half-cell {eq}`redox-half-cell`, only the
+# charge balances remain, with the potentials of the solid, $\phi_s$, and of
+# the electrolyte, $\phi_l$, as unknowns. They exchange the interfacial current
+# density $i$ of {eq}`butler-volmer-couple` on the specific area $a$, Eq. (44)
+# of the paper:
 #
 # $$
 # \begin{aligned}
-#   -\nabla \cdot (\sigma_{\text{eff}} \nabla \phi_s) &= -a i_F, \\
-#   -\nabla \cdot (\kappa_{\text{eff}} \nabla \phi_l) &= a i_F, \\
-#   i_F &= 2 i_0 \sinh\left(\frac{F \eta}{2 R T}\right), \\
+#   -\nabla \cdot (\sigma_{\text{eff}} \nabla \phi_s) &= -a i, \\
+#   -\nabla \cdot (\kappa_{\text{eff}} \nabla \phi_l) &= a i, \\
+#   i &= 2 i_0 \sinh\left(\frac{F \eta}{2 R T}\right), \\
 #   \eta &= \phi_s - \phi_l - E_{\text{eq}}.
 # \end{aligned}
 # $$ (ucc-model)
 #
-# The effective ionic conductivity $\kappa_{\text{eff}}$, the exchange current
-# density $i_0$ and the equilibrium potential $E_{\text{eq}}$ are evaluated at
-# the inlet concentrations.
+# The effective ionic conductivity $\kappa_{\text{eff}}$,
+# {eq}`ionic-conductivity`, the exchange current density $i_0$ and the
+# equilibrium potential $E_{\text{eq}}$ are evaluated at the inlet
+# concentrations. The kinetics are {eq}`butler-volmer-couple` with one
+# electron, equal transfer coefficients of one half, and the inlet
+# concentrations at the surface. The overpotential $\eta$ is measured from
+# $E_{\text{eq}}$ here, not from the formal potential.
 #
 # We import the relevant packages:
 
@@ -197,7 +203,7 @@ def solve_ucc(nx: int, ny: int) -> tuple[dolfinx.fem.Function, float, int]:
 # \begin{aligned}
 #   \frac{\mathrm{d}\eta}{\mathrm{d}x} &= -\frac{j - i_l}{\sigma_{\text{eff}}}
 #     + \frac{i_l}{\kappa_{\text{eff}}}, \\
-#   \frac{\mathrm{d}i_l}{\mathrm{d}x} &= a i_F(\eta), \\
+#   \frac{\mathrm{d}i_l}{\mathrm{d}x} &= a i(\eta), \\
 #   i_l(0) &= 0, \\
 #   i_l(W) &= j.
 # \end{aligned}

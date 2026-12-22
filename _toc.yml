@@ -18,6 +18,7 @@ parts:
     chapters:
       - file: "paper_examples/ucc_wang_comparison.py"
       - file: "paper_examples/ucc_limit_approach.py"
+      - file: "paper_examples/ese_limit_approach.py"
   - caption: "Python API"
     chapters:
       - file: "docs/api"
