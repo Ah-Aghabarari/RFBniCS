@@ -47,19 +47,37 @@
 # $$ (approach-ucc)
 #
 # Here $\kappa_{\text{eff}}$ is the ionic conductivity {eq}`ionic-conductivity`
-# at the inlet concentrations. With one electron, equal transfer coefficients
-# of one half, and the inlet concentrations at the surface,
-# {eq}`butler-volmer-couple` becomes
+# at the inlet concentrations. The inlet concentrations are the bulk
+# concentrations of {eq}`mass-transfer-balance`, whose surface concentrations
+# still enter {eq}`butler-volmer-couple`. With one electron, the interfacial
+# current density is then a function of the overpotential
+# $\eta = \phi_s - \phi_l - E_{\text{eq}}$ alone, Eqs. (13) and (20) of the
+# paper at the inlet concentrations:
 #
 # $$
 # \begin{aligned}
-#   i &= 2 i_0 \sinh\left( \frac{F (\phi_s - \phi_l - E_{\text{eq}})}{2 R T}
-#     \right),
+#   i &= i_0 \, \frac{e^{\alpha_a F \eta / (R T)} - e^{-\alpha_c F \eta / (R T)}}
+#     {1 + \frac{i_0}{F m_\text{red} c_\text{red}^\text{in}} e^{\alpha_a F \eta / (R T)}
+#     + \frac{i_0}{F m_\text{ox} c_\text{ox}^\text{in}} e^{-\alpha_c F \eta / (R T)}},
+# \end{aligned}
+# $$ (approach-ucc-mass-transfer)
+#
+# with the exchange current density $i_0$ and the equilibrium potential
+# $E_{\text{eq}}$ of the inlet concentrations, and the mass-transfer
+# coefficients of {eq}`mass-transfer-correlation` at the inlet velocity. For
+# fast mass transfer, $m \to \infty$, and with equal transfer coefficients of
+# one half, it becomes the hyperbolic sine of Eq. (44c) of the paper:
+#
+# $$
+# \begin{aligned}
+#   i &= 2 i_0 \sinh\left( \frac{F \eta}{2 R T} \right).
 # \end{aligned}
 # $$ (approach-ucc-kinetics)
 #
-# with the exchange current density $i_0$ and the equilibrium potential
-# $E_{\text{eq}}$ of the inlet concentrations.
+# The mass-transfer coefficients grow only as $v^{0.4}$, so we solve both
+# limits: {eq}`approach-ucc-mass-transfer` at the representative velocity, the
+# limit that the full model approaches, and {eq}`approach-ucc-kinetics`, the
+# limit of fast mass transfer.
 #
 # We import the relevant packages:
 
@@ -77,6 +95,7 @@ import scipy.constants
 import sympy.physics.units as syu
 import ufl
 from IPython.display import display
+from scipy.integrate import solve_bvp
 from sumfem import discrete, solvers, symbolic
 from sumfem.electrochemistry import Electrolyte, FiberCorrelation, Ion
 from sumfem.models import BoundaryFlux, Conduction, Darcy, FibrousMedium, Source
@@ -417,9 +436,11 @@ full = {velocity: solve_full(velocity) for velocity in velocities}
 
 # ## Solution in the UCC limit
 #
-# The parameters of {eq}`approach-ucc` and {eq}`approach-ucc-kinetics` follow
-# from the inlet concentrations by
-# Eqs. (9), (14) and (16) of the paper, with SciPy's constants:
+# The parameters of {eq}`approach-ucc`, {eq}`approach-ucc-mass-transfer` and
+# {eq}`approach-ucc-kinetics` follow from the inlet concentrations by Eqs. (9),
+# (14) and (16) of the paper, with SciPy's constants, and the mass-transfer
+# coefficients from the Sherwood correlation of
+# {py:class}`FiberCorrelation <sumfem.electrochemistry.FiberCorrelation>`:
 
 # +
 thermal = R * p["temperature"] / F
@@ -430,38 +451,146 @@ kappa_eff = (F / thermal) * sum(
 )
 i0 = F * p["rate_constant"] * np.sqrt(inlet["V2"] * inlet["V3"])
 equilibrium = p["formal_potential"] - thermal * np.log(inlet["V2"] / inlet["V3"])
+correlation = FiberCorrelation()
+reynolds = p["density"] * representative_velocity * p["fiber_diameter"] / p["viscosity"]
+sherwood = correlation.sherwood_factor * reynolds**correlation.reynolds_exponent
+transfer = {ion: sherwood * IONS[ion][1] / p["fiber_diameter"] for ion in ("V2", "V3")}
 print(f"sigma_eff = {sigma_eff:.4g} S/m, kappa_eff = {kappa_eff:.4g} S/m")
 print(f"i0 = {i0:.4g} A/m^2, E_eq = {equilibrium:.4g} V")
+print(f"m_red = {transfer['V2']:.3g} m/s, m_ox = {transfer['V3']:.3g} m/s")
 # -
 
 # The charge balances {eq}`approach-ucc` as
 # {py:class}`Conduction <sumfem.models.Conduction>`,
 # {py:class}`Source <sumfem.models.Source>` and
-# {py:class}`BoundaryFlux <sumfem.models.BoundaryFlux>` components:
+# {py:class}`BoundaryFlux <sumfem.models.BoundaryFlux>` components, with the
+# interfacial current density of either limit:
 
 # +
 domain = symbolic.Domain("felt", "quadrilateral", length_scale=p["width"])
 phi_s = symbolic.Field("phi_s", domain, ("Lagrange", 1), unit=syu.volt)
 phi_l = symbolic.Field("phi_l", domain, ("Lagrange", 1), unit=syu.volt)
 eta = phi_s - phi_l - equilibrium
-reaction = p["specific_area"] * 2.0 * i0 * ufl.sinh(eta / (2.0 * thermal))
+forward = ufl.exp(p["anodic_transfer"] * eta / thermal)
+backward = ufl.exp(-p["cathodic_transfer"] * eta / thermal)
+currents = {
+    "fast mass transfer": 2.0 * i0 * ufl.sinh(eta / (2.0 * thermal)),
+    "mass transfer": i0
+    * (forward - backward)
+    / (
+        1.0
+        + i0 * forward / (F * transfer["V2"] * inlet["V2"])
+        + i0 * backward / (F * transfer["V3"] * inlet["V3"])
+    ),
+}
 j = p["current_density"]
-ucc_model = (
-    Conduction("solid", phi_s, sigma_eff)
-    + Source("solid_reaction", phi_s, -reaction)
-    + BoundaryFlux("collector_current", phi_s, j, ("CurrentCollector",))
-    + Conduction("electrolyte", phi_l, kappa_eff)
-    + Source("electrolyte_reaction", phi_l, reaction)
-    + BoundaryFlux("membrane_current", phi_l, -j, ("Membrane",))
-)
-disc = discrete.discretize([ucc_model], discrete.DomainMaps({domain: marked}))
-solvers.Solver(disc[ucc_model], []).solve()
-space = disc.function(phi_s).function_space
-ucc_overpotential = dolfinx.fem.Function(space)
-ucc_overpotential.interpolate(dolfinx.fem.Expression(disc[eta], space.element.interpolation_points))
-points, along = evaluate_over_line(ucc_overpotential, *line, points_along)
-ucc = {"y": points[:, 1], "eta": along[:, 0]}
+limits, overpotentials = {}, {}
+previous = None
+for name, current in currents.items():
+    reaction = p["specific_area"] * current
+    ucc_model = (
+        Conduction("solid", phi_s, sigma_eff)
+        + Source("solid_reaction", phi_s, -reaction)
+        + BoundaryFlux("collector_current", phi_s, j, ("CurrentCollector",))
+        + Conduction("electrolyte", phi_l, kappa_eff)
+        + Source("electrolyte_reaction", phi_l, reaction)
+        + BoundaryFlux("membrane_current", phi_l, -j, ("Membrane",))
+    )
+    disc = discrete.discretize([ucc_model], discrete.DomainMaps({domain: marked}))
+    # Newton's method for the limit with mass transfer starts from the solution
+    # of fast mass transfer, near which its rate is not yet limited
+    if previous is not None:
+        for field in (phi_s, phi_l):
+            disc.function(field).interpolate(previous.function(field))
+    solvers.Solver(disc[ucc_model], [], petsc_options={"snes_linesearch_type": "bt"}).solve()
+    previous = disc
+    space = disc.function(phi_s).function_space
+    ucc_overpotential = dolfinx.fem.Function(space)
+    ucc_overpotential.interpolate(
+        dolfinx.fem.Expression(disc[eta], space.element.interpolation_points)
+    )
+    points, along = evaluate_over_line(ucc_overpotential, *line, points_along)
+    limits[name] = {"y": points[:, 1], "eta": along[:, 0]}
+    overpotentials[name] = ucc_overpotential
+ucc = limits["mass transfer"]
 # -
+
+# The UCC limit is independent of $y$, so across the width its overpotential
+# follows an ODE, as in {doc}`ucc_wang_comparison`, here with the current of
+# {eq}`approach-ucc-mass-transfer`. With the current density $i_l$ of the
+# electrolyte, it reads
+#
+# $$
+# \begin{aligned}
+#   \frac{\mathrm{d}\eta}{\mathrm{d}x} &= -\frac{j - i_l}{\sigma_{\text{eff}}}
+#     + \frac{i_l}{\kappa_{\text{eff}}}, \\
+#   \frac{\mathrm{d}i_l}{\mathrm{d}x} &= a i(\eta), \\
+#   i_l(0) &= 0, \\
+#   i_l(W) &= j,
+# \end{aligned}
+# $$ (approach-ucc-ode)
+#
+# the general form of Eq. (45) of the paper. We solve it with
+# {py:func}`scipy.integrate.solve_bvp` and compare it with the limit with mass
+# transfer across the width, at mid-height:
+
+
+# +
+def current_with_mass_transfer(overpotential: np.ndarray) -> np.ndarray:
+    """Evaluate the current density {eq}`approach-ucc-mass-transfer`.
+
+    Args:
+        overpotential: The overpotential, in V.
+
+    Returns:
+        The interfacial current density, in A/m^2.
+    """
+    forward = np.exp(p["anodic_transfer"] * overpotential / thermal)
+    backward = np.exp(-p["cathodic_transfer"] * overpotential / thermal)
+    return (
+        i0
+        * (forward - backward)
+        / (
+            1.0
+            + i0 * forward / (F * transfer["V2"] * inlet["V2"])
+            + i0 * backward / (F * transfer["V3"] * inlet["V3"])
+        )
+    )
+
+
+def solve_ucc_ode():
+    """Solve {eq}`approach-ucc-ode` across the width.
+
+    Returns:
+        The result of ``solve_bvp``, whose ``sol`` gives the overpotential and
+        the current density of the electrolyte at any x.
+    """
+
+    def rates(x, y):
+        overpotential, current = y
+        reaction = p["specific_area"] * current_with_mass_transfer(overpotential)
+        return np.vstack([-(j - current) / sigma_eff + current / kappa_eff, reaction])
+
+    def boundary(start, end):
+        return np.array([start[1], end[1] - j])
+
+    x = np.linspace(0.0, p["width"], 60)
+    guess = np.vstack([np.full(x.size, ucc["eta"].mean()), j * x / p["width"]])
+    solution = solve_bvp(rates, boundary, x, guess, tol=1e-10, max_nodes=10**7)
+    assert solution.success, solution.message
+    return solution
+
+
+across = ([0.0, p["height"] / 2], [p["width"], p["height"] / 2])
+points, along = evaluate_over_line(overpotentials["mass transfer"], *across, points_along)
+reference = solve_ucc_ode().sol(points[:, 0])[0]
+ode_error = np.linalg.norm(along[:, 0] - reference) / np.linalg.norm(reference)
+print(f"Relative L2 error against the ODE across the width: {ode_error:.2e}")
+# -
+
+# RFBniCS's limit with mass transfer agrees with the ODE:
+
+assert ode_error < 1e-3
 
 # ## Profiles of the concentrations and the overpotential
 #
@@ -524,21 +653,30 @@ plt.show()
 # -
 
 # The faster the flow, the closer the overpotential comes to that of the UCC
-# limit:
+# limit with mass transfer. At the representative velocity, it lies closer to
+# that limit than to the limit of fast mass transfer:
 
 assert (
     np.abs(full[velocities[-1]]["eta"] - ucc["eta"]).max()
     < np.abs(full[velocities[0]]["eta"] - ucc["eta"]).max()
 )
+assert np.linalg.norm(full[velocities[-1]]["eta"] - ucc["eta"]) < np.linalg.norm(
+    full[velocities[-1]]["eta"] - limits["fast mass transfer"]["eta"]
+)
 
 # Panel (b) shows the magnitude of the overpotential along the line, on a
-# logarithmic scale, as it falls by orders of magnitude with the flow:
+# logarithmic scale, as it falls by orders of magnitude with the flow. The
+# dashed line is the UCC limit with the mass transfer of the representative
+# velocity, {eq}`approach-ucc-mass-transfer`, and the dotted line the limit of
+# fast mass transfer, {eq}`approach-ucc-kinetics`:
 
 # +
 figure, axes = plt.subplots(figsize=panel_size, layout="constrained")
 for velocity, profiles in full.items():
     axes.semilogy(1e3 * profiles["y"], np.abs(profiles["eta"]), label=velocity_label(velocity))
-axes.semilogy(1e3 * ucc["y"], np.abs(ucc["eta"]), ":", color="k", label="UCC")
+axes.semilogy(1e3 * ucc["y"], np.abs(ucc["eta"]), "--", color="k", label="UCC")
+fast = limits["fast mass transfer"]
+axes.semilogy(1e3 * fast["y"], np.abs(fast["eta"]), ":", color="k", label="UCC, fast mass transfer")
 axes.set_xlabel("Position from inlet to outlet, $y$ (mm)")
 axes.set_ylabel(r"Overpotential $|\eta|$ (V)")
 axes.grid(True)
@@ -699,7 +837,7 @@ def solve_with(
 
 # We measure each discretization against the UCC solution {eq}`approach-ucc`
 # along the line $x = W/2$. The UCC overpotential $\eta_{\text{UCC}}$ is that
-# of the solution above, and the UCC concentrations are the inlet
+# of the limit with mass transfer above, and the UCC concentrations are the inlet
 # concentrations. For the overpotential and both concentrations $q$, the
 # relative error is
 #
