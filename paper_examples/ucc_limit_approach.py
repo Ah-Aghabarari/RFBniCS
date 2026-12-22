@@ -61,6 +61,7 @@
 
 # + tags=["hide-input"]
 import pathlib
+import time
 
 from mpi4py import MPI
 
@@ -76,7 +77,13 @@ from sumfem.models import BoundaryFlux, Conduction, Darcy, FibrousMedium, Source
 from sumfem.post_processing import evaluate_over_line
 
 from rfbnics import meshes
-from rfbnics.cells import RedoxHalfCell
+from rfbnics.cells import (
+    DiscontinuousHalfCell,
+    FiniteVolumeHalfCell,
+    HalfCell,
+    HybridFiniteVolumeHalfCell,
+    RedoxHalfCell,
+)
 from rfbnics.materials import PorousElectrode, RedoxCouple
 from rfbnics.operation.potentiostatic import SteadyState
 
@@ -155,10 +162,11 @@ print(f"Sulfate at the inlet: {inlet['SO4']:g} mol/m^3")
 # -
 
 # The {py:class}`Electrolyte <sumfem.electrochemistry.Electrolyte>` of these
-# ions fills a domain of quadrilaterals:
+# ions fills a domain of quadrilaterals. Its length scale, the width of the
+# felt, sets the scale of gradients in the scaled equations:
 
 # +
-domain = symbolic.Domain("felt", "quadrilateral")
+domain = symbolic.Domain("felt", "quadrilateral", length_scale=p["width"])
 ions = [Ion(name, z, diffusivity) for name, (z, diffusivity, _) in IONS.items()]
 electrolyte = Electrolyte("electrolyte", domain, ions, **values(ELECTROLYTE))
 # -
@@ -393,8 +401,8 @@ def solve_full(velocity: float) -> dict[str, np.ndarray]:
         ("V3", disc.function(cell.concentrations["V3"])),
         ("eta", overpotential),
     ):
-        points, values = evaluate_over_line(function, *line, points_along)
-        profiles["y"], profiles[name] = points[:, 1], values[:, 0]
+        points, along = evaluate_over_line(function, *line, points_along)
+        profiles["y"], profiles[name] = points[:, 1], along[:, 0]
     return profiles
 
 
@@ -425,7 +433,7 @@ print(f"i0 = {i0:.4g} A/m^2, E_eq = {equilibrium:.4g} V")
 # {py:class}`BoundaryFlux <sumfem.models.BoundaryFlux>` components:
 
 # +
-domain = symbolic.Domain("felt", "quadrilateral")
+domain = symbolic.Domain("felt", "quadrilateral", length_scale=p["width"])
 phi_s = symbolic.Field("phi_s", domain, ("Lagrange", 1), unit=syu.volt)
 phi_l = symbolic.Field("phi_l", domain, ("Lagrange", 1), unit=syu.volt)
 eta = phi_s - phi_l - equilibrium
@@ -444,8 +452,8 @@ solvers.Solver(disc[ucc_model], []).solve()
 space = disc.function(phi_s).function_space
 ucc_overpotential = dolfinx.fem.Function(space)
 ucc_overpotential.interpolate(dolfinx.fem.Expression(disc[eta], space.element.interpolation_points))
-points, values = evaluate_over_line(ucc_overpotential, *line, points_along)
-ucc = {"y": points[:, 1], "eta": values[:, 0]}
+points, along = evaluate_over_line(ucc_overpotential, *line, points_along)
+ucc = {"y": points[:, 1], "eta": along[:, 0]}
 # -
 
 # ## Concentration profiles
@@ -516,6 +524,180 @@ axes.set_ylabel(r"Concentration of V$^{3+}$ (mol m$^{-3}$)")
 axes.grid(True)
 axes.legend()
 figure.savefig(results / "ucc_limit_approach_V3.pdf")
+plt.show()
+# -
+
+# ## Discretizations of the concentrations
+#
+# The steady states above take continuous concentrations,
+# {py:class}`RedoxHalfCell <rfbnics.cells.RedoxHalfCell>`. RFBniCS has three
+# more discretizations of them: piecewise constants with an upwind finite
+# volume scheme, {py:class}`FiniteVolumeHalfCell <rfbnics.cells.FiniteVolumeHalfCell>`,
+# whose least-squares gradients each Newton step can also eliminate;
+# piecewise constants with facet unknowns,
+# {py:class}`HybridFiniteVolumeHalfCell <rfbnics.cells.HybridFiniteVolumeHalfCell>`;
+# and discontinuous concentrations of degree one,
+# {py:class}`DiscontinuousHalfCell <rfbnics.cells.DiscontinuousHalfCell>`. The
+# finite volume half-cells need simplices, so we compare all of them on the
+# same mesh of triangles. The helper below builds the models of this example on
+# a domain of triangles, runs the half-cell to its steady state at each inlet
+# velocity, and returns the profiles along the line and the time of each run:
+
+
+# +
+def solve_with(
+    cls: type[HalfCell], condense: bool = False, **options
+) -> dict[float, dict[str, np.ndarray | float]]:
+    """Run a discretization of the half-cell to its steady state at each inlet velocity.
+
+    Args:
+        cls: The class of the half-cell.
+        condense: Whether each Newton step eliminates the least-squares
+            gradients of the concentrations.
+        options: More arguments of the half-cell, e.g. its inlet.
+
+    Returns:
+        For each inlet velocity: the coordinate y along the line, the
+        concentrations of V2+ and V3+ there, and the time of the run to the
+        steady state, in s.
+    """
+    triangles = symbolic.Domain("felt", "triangle", length_scale=p["width"])
+    mesh = meshes.create_rectangle(25, 100, p["width"], p["height"], cell_type="triangle")
+    fluid = Electrolyte("electrolyte", triangles, ions, **values(ELECTROLYTE))
+    felt = FibrousMedium("felt", triangles, **values(FELT))
+    speed = symbolic.Parameter(
+        "inlet_velocity",
+        triangles,
+        default=representative_velocity * syu.m / syu.second,
+        unit=syu.m / syu.second,
+    )
+    head = symbolic.Field(
+        "p",
+        triangles,
+        ("Lagrange", 1),
+        unit=syu.pascal,
+        scale=resistance * representative_velocity * p["height"],
+    )
+    darcy_flow = Darcy("darcy", head, felt.permeability, fluid.viscosity)
+    flow_equations = symbolic.build_system(
+        darcy_flow + BoundaryFlux("inflow", head, speed, ("Inlet",)),
+        check_units=True,
+        factorize_equations=True,
+    )
+    exit_pressure = symbolic.DirichletBC(head, "Outlet", p["outlet_pressure"])
+    half_cell = cls(
+        triangles,
+        fluid,
+        {ion: inlet[ion] for ion in ("V2", "V3", "H", "HSO4")},
+        couple,
+        PorousElectrode("felt", felt, **values(ELECTRODE)),
+        velocity=darcy_flow.superficial_velocity,
+        mass_transfer=FiberCorrelation(),
+        outlet=("Outlet",),
+        proton_flux="H",
+        current=p["current_density"],
+        **options,
+    )
+    if cls is RedoxHalfCell:
+        inlet_values = half_cell.inlet_conditions("Inlet")
+    elif cls is HybridFiniteVolumeHalfCell:
+        inlet_values = half_cell.inlet_conditions()
+    else:
+        inlet_values = []
+    discretized = discrete.discretize(
+        [flow_equations, exit_pressure, half_cell.model, *inlet_values],
+        discrete.DomainMaps({triangles: mesh}),
+        max_quadrature_degree=4,
+    )
+    flow_steps = solvers.Solver(discretized[flow_equations], [exit_pressure])
+    eliminated = {"condensed": list(half_cell.gradients.values())} if condense else {}
+    stepper = solvers.Simulation(
+        discretized,
+        half_cell.model,
+        inlet_values,
+        clock=symbolic.Clock(triangles),
+        scheme=solvers.BDF(1),
+        petsc_options={
+            "snes_linesearch_type": "bt",
+            "snes_max_it": 100,
+            "snes_force_iteration": True,
+        },
+        check_units=True,
+        factorize_equations=True,
+        time_scale=time_scale,
+        **eliminated,
+    )
+    runs = {}
+    for velocity in velocities:
+        start = time.perf_counter()
+        discretized.set({speed: velocity})
+        flow_steps.solve()
+        half_cell.initialize(discretized)
+        stepper.restart()
+        reference = inlet["V2"]
+        steady = SteadyState(
+            discretized, half_cell, reference, (-0.05 * reference, 10.0 * reference)
+        )
+        stepper.run_until(steady, (min(0.1 * 2**k, 1e5) for k in range(200)))
+        run = {"seconds": time.perf_counter() - start}
+        for name in ("V2", "V3"):
+            points, along = evaluate_over_line(
+                discretized.function(half_cell.concentrations[name]), *line, points_along
+            )
+            run["y"], run[name] = points[:, 1], along[:, 0]
+        runs[velocity] = run
+    return runs
+
+
+# -
+
+# We run the five discretizations, and print the extreme concentrations and
+# the time of each run, for each inlet velocity:
+
+# +
+DISCRETIZATIONS = {
+    "continuous": (RedoxHalfCell, {}),
+    "finite volume": (FiniteVolumeHalfCell, {"inlet": ("Inlet",)}),
+    "condensed finite volume": (
+        FiniteVolumeHalfCell,
+        {"inlet": ("Inlet",), "condense": True},
+    ),
+    "hybrid finite volume": (HybridFiniteVolumeHalfCell, {"inlet": ("Inlet",)}),
+    "discontinuous": (DiscontinuousHalfCell, {"inlet": ("Inlet",)}),
+}
+compared = {label: solve_with(cls, **options) for label, (cls, options) in DISCRETIZATIONS.items()}
+for velocity in velocities:
+    print(f"v = {velocity:.1e} m/s")
+    for label, runs in compared.items():
+        run = runs[velocity]
+        print(
+            f"  {label:24s} V2 max {run['V2'].max():8.2f}, V3 min {run['V3'].min():8.2f} "
+            f"mol/m^3, {run['seconds']:6.1f} s"
+        )
+# -
+
+# Above the slowest flow, all discretizations agree:
+
+for velocity in velocities[1:]:
+    peaks = [runs[velocity]["V2"].max() for runs in compared.values()]
+    assert max(peaks) - min(peaks) < 0.5
+
+# At the slowest flow, they differ in the thin layer at the inlet, which the
+# mesh resolves with few cells:
+
+# +
+figure, (left, right) = plt.subplots(1, 2, figsize=(10, 3.6), layout="constrained")
+slowest = min(velocities)
+for label, runs in compared.items():
+    left.plot(1e3 * runs[slowest]["y"], runs[slowest]["V2"], label=label)
+    right.plot(1e3 * runs[slowest]["y"], runs[slowest]["V3"], label=label)
+left.set_ylabel(r"Concentration of V$^{2+}$ (mol m$^{-3}$)")
+right.set_ylabel(r"Concentration of V$^{3+}$ (mol m$^{-3}$)")
+for axes in (left, right):
+    axes.set_xlim(0.0, 2.0)
+    axes.set_xlabel("Position from inlet to outlet, $y$ (mm)")
+    axes.grid(True)
+left.legend()
 plt.show()
 # -
 
