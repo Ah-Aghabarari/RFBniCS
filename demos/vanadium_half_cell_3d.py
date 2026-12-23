@@ -16,7 +16,7 @@
 #
 # This demo runs the half-cell of {doc}`vanadium_half_cell_2d` in a
 # flow-through electrode with two channels, as the 3D example of
-# [RFBniCS](https://github.com/Ah-Aghabarari/RFBniCS) {footcite}`Aghabarari2026`.
+# RFBniCS {footcite}`Aghabarari2026`.
 # It shows how to:
 #
 # - Build a mesh with physical groups in [Gmsh](https://gmsh.info), in

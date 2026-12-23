@@ -38,7 +38,7 @@
 # The cell has five layers, in order across the cell: the negative current
 # collector, the negative porous electrode, the membrane, the positive
 # porous electrode and the positive current collector. Each half-cell is
-# that of {doc}`vanadium_half_cell_1d`, {eq}`redox-half-cell`, for its couple:
+# that of {doc}`../paper_examples/ese_pybamm_comparison`, {eq}`redox-half-cell`, for its couple:
 # V²⁺/V³⁺ on the negative side and VO²⁺/VO₂⁺, which takes up water and gives
 # off protons, {eq}`butler-volmer-couple`, on the positive side, with the
 # piston velocities of Shah et al., {eq}`piston-velocity`. The membrane
@@ -132,7 +132,7 @@ domain = symbolic.Domain("cell", "quadrilateral", length_scale=to_si(thickness, 
 #
 # Each side has a
 # {py:class}`RedoxCouple <rfbnics.materials.RedoxCouple>`, as the
-# half-cell of {ref}`vanadium_half_cell_1d <vanadium-half-cell-couple>`:
+# half-cell of {ref}`the 1D half-cell <vanadium-half-cell-couple>`:
 # those of Shah et al.'s eqs. 1 and 2, with the formal potentials and the
 # rate constants of their Table 4. Their eq. 20 has the porosity times the
 # rate constant where the half-cell has its rate constant
@@ -236,7 +236,7 @@ positive_electrolyte = Electrolyte(
 # concentrations of its ions, its couple, and the properties of its electrode.
 # The full cell makes a
 # {py:class}`RedoxHalfCell <rfbnics.cells.RedoxHalfCell>` of each
-# side, see {doc}`vanadium_half_cell_1d`. Both electrodes are the carbon
+# side, see {doc}`../paper_examples/ese_pybamm_comparison`. Both electrodes are the carbon
 # felt of Shah et al.'s Tables 3 and 5: its porosity, its specific area,
 # the conductivity of its fibers, the distance between the fibers,
 # which sets the piston velocities of the mass transfer,
@@ -443,7 +443,7 @@ marked = FullCell.mesh_data(
 #
 # The discretization pairs the symbolic domain with the marked mesh. It
 # bounds the quadrature degree of the nonlinear kinetics, as in
-# {doc}`vanadium_half_cell_1d`, whose integrals no degree makes exact; a
+# {doc}`../paper_examples/ese_pybamm_comparison`, whose integrals no degree makes exact; a
 # higher bound changes the voltage and the states of charge only at
 # round-off. The initial state is at rest, Shah et al.'s eq. 32: the
 # concentrations of the tanks, the electrolyte at zero and each solid at the

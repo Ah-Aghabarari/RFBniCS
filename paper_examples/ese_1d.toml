@@ -1,0 +1,10 @@
+# The 1D comparison with PyBaMM in the excess-supporting-electrolyte limit:
+# the geometry and the operating conditions of Table I of the paper. The
+# materials are those of examples/: vanadium_sulfate, carbon_felt and
+# vanadium_negative.
+
+# From the current collector at x = 0 to the reservoir at x = width
+width = { value = 2.5, unit = "mm" }
+# Negative on charge
+current_density = { value = -0.5, unit = "A/m**2" }
+temperature = { value = 298.15, unit = "K" }
