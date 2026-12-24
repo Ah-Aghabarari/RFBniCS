@@ -43,10 +43,20 @@
 #
 # We show how to:
 #
-# - Solve the flow, then the half-cell in it, on a series of meshes
+# - Solve the flow, then the half-cell in it, on one mesh or a series of them
+# - Configure a direct solver, LU, or iterative solvers with field splits,
+#   and compare their runtimes
 # - Evaluate the solution at the cell centres of RfbFoam's mesh
 # - Compare the cross-sectionally averaged profiles along the flow, and the
 #   relative $L^2$ differences of the 3D fields, with RfbFoam's
+#
+# ```{note}
+# The book runs this notebook in serial on the mesh of `SIZES`, so that it
+# fits into the build of the documentation. Fig. 8 of the paper uses the
+# meshes of `PAPER_SIZES`: set `SIZES = PAPER_SIZES` and run
+# `mpirun -n 8 python3 ftff_rfbfoam_comparison.py` in the folder
+# `paper_examples`.
+# ```
 #
 # ## The mathematical model
 #
@@ -168,7 +178,7 @@ if MPI.COMM_WORLD.rank == 0:
 # above it, open at their top. The electrolyte enters the inlet slot with the
 # inlet velocity, normal to its opening, and the applied voltage is the
 # membrane's electrolyte potential below the collector's solid potential.
-# We solve on a series of meshes, with the cell size in mm:
+# We solve on the meshes of `SIZES`, with the cell size in mm:
 
 # +
 FELT = meshes.SlottedFelt(
@@ -189,8 +199,11 @@ INLET_VELOCITY = 1e-3
 APPLIED_VOLTAGE = 1.0
 """The applied voltage, in V."""
 
-SIZES = (0.4, 0.2, 0.15)
-"""The cell sizes of the meshes, in mm."""
+SIZES = (0.3,)
+"""The cell sizes of the meshes the book runs, in mm."""
+
+PAPER_SIZES = (0.4, 0.2, 0.15)
+"""The cell sizes of the meshes of Fig. 8 of the paper, in mm."""
 # -
 
 # We solve with three finite volume discretizations of the concentrations:
@@ -237,7 +250,7 @@ def create_flow(
     electrolyte: parameters.Parameters,
     felt: PorousMedium,
     domain: symbolic.Domain,
-) -> tuple[symbolic.Field, symbolic.Parameter, symbolic.Parameter, list, list]:
+) -> tuple[symbolic.Field, symbolic.Field, symbolic.Parameter, symbolic.Parameter, list, list]:
     """Create the steady flow: Brinkman in the felt, Navier-Stokes in the slots.
 
     Args:
@@ -246,8 +259,9 @@ def create_flow(
         domain: The domain.
 
     Returns:
-        The velocity, the viscosity and the density of the electrolyte, the
-        creeping and the full flow systems, and their Dirichlet conditions.
+        The velocity, the pressure, the viscosity and the density of the
+        electrolyte, the creeping and the full flow systems, and their
+        Dirichlet conditions.
     """
     inverse_permeability = 1.0 / float(symbolic.value_at_defaults(felt.permeability))
     density = to_si(electrolyte["density"], DENSITY)
@@ -278,7 +292,7 @@ def create_flow(
         symbolic.DirichletBC(u, "Inlet", inflow),
         symbolic.DirichletBC(u, ("Walls", "CurrentCollector", "Membrane"), 0.0),
     ]
-    return u, mu, rho, systems, bcs
+    return u, p, mu, rho, systems, bcs
 
 
 # ## The half-cell
@@ -357,14 +371,20 @@ def create_half_cell(
     )
 
 
-# ## The steady state
+# ## The solvers
+#
+# We solve the flow and the half-cell either directly, with LU factorizations
+# by MUMPS, or iteratively, with preconditioners that split the unknowns into
+# groups. LU needs no tuning, but on fine meshes its factorizations take most
+# of the runtime and the memory.
 #
 # Newton's method for the half-cell reuses the LU factorization of each time
 # step's first iteration as the preconditioner of GMRES. With the gradients
 # condensed, MUMPS factorizes the Schur complement of the other unknowns, in
 # the field split `rest`:
 
-CELL_SOLVER = {
+# +
+CELL_LU = {
     "snes_linesearch_type": "bt",
     "snes_max_it": 100,
     "ksp_type": "gmres",
@@ -374,10 +394,94 @@ CELL_SOLVER = {
     "snes_lag_preconditioner_persists": False,
     "mat_mumps_icntl_14": 200,
 }
-CONDENSED_CELL_SOLVER = {
-    **{k: v for k, v in CELL_SOLVER.items() if not k.startswith("mat_mumps")},
+CONDENSED_CELL_LU = {
+    **{k: v for k, v in CELL_LU.items() if not k.startswith("mat_mumps")},
     "fieldsplit_rest_mat_mumps_icntl_14": 200,
 }
+FLOW_LU = {"mat_mumps_icntl_14": 200}
+# -
+
+# The iterative solver of the half-cell splits its unknowns into two groups:
+# the potentials, and the concentrations with their gradients or their facet
+# unknowns. One cycle of BoomerAMG's algebraic multigrid preconditions the
+# potentials, and an incomplete LU factorization on each process the
+# concentrations. The preconditioner adds the two:
+
+
+# +
+def create_field_splits(cell: HalfCell) -> dict[str, list[symbolic.Field]]:
+    """Group the unknowns of a half-cell into the potentials and the concentrations.
+
+    Args:
+        cell: The half-cell, of finite or hybrid finite volumes.
+
+    Returns:
+        The unknowns of each split, by its name.
+    """
+    concentrations = list(cell.concentrations.values())
+    if isinstance(cell, FiniteVolumeHalfCell):
+        concentrations += cell.gradients.values()
+    if isinstance(cell, HybridFiniteVolumeHalfCell):
+        concentrations += cell.facet_concentrations.values()
+    return {"potentials": [cell.phi_s, cell.phi_l], "concentrations": concentrations}
+
+
+CELL_ITERATIVE = {
+    **{k: v for k, v in CELL_LU.items() if not k.startswith(("ksp", "mat_mumps"))},
+    "ksp_type": "gmres",
+    "ksp_gmres_restart": 200,
+    "ksp_rtol": 1e-10,
+    "ksp_max_it": 2000,
+    "pc_type": "fieldsplit",
+    "pc_fieldsplit_type": "additive",
+    "fieldsplit_potentials_ksp_type": "preonly",
+    "fieldsplit_potentials_pc_type": "hypre",
+    "fieldsplit_potentials_pc_hypre_type": "boomeramg",
+    "fieldsplit_concentrations_ksp_type": "preonly",
+    "fieldsplit_concentrations_pc_type": "bjacobi",
+    "fieldsplit_concentrations_sub_pc_type": "ilu",
+}
+# -
+
+# The iterative solver of the flow splits the velocity from the pressure. Its
+# preconditioner is the upper block triangle of the factorization of the
+# Jacobian into the velocity block and the Schur complement of the pressure.
+# The Schur complement takes the inverse of the velocity block's diagonal,
+# which is close to the block itself in the felt, where Darcy's drag
+# dominates. One cycle of BoomerAMG preconditions each block:
+
+FLOW_ITERATIVE = {
+    "ksp_type": "fgmres",
+    "ksp_gmres_restart": 300,
+    "ksp_rtol": 1e-10,
+    "ksp_max_it": 1000,
+    "pc_type": "fieldsplit",
+    "pc_fieldsplit_type": "schur",
+    "pc_fieldsplit_schur_fact_type": "upper",
+    "pc_fieldsplit_schur_precondition": "selfp",
+    "fieldsplit_u_ksp_type": "preonly",
+    "fieldsplit_u_pc_type": "hypre",
+    "fieldsplit_u_pc_hypre_type": "boomeramg",
+    "fieldsplit_p_ksp_type": "preonly",
+    "fieldsplit_p_pc_type": "hypre",
+    "fieldsplit_p_pc_hypre_type": "boomeramg",
+}
+
+# We solve each discretization with LU, and the two without condensation also
+# iteratively. Condensation already sets the field splits of the gradients and
+# the rest:
+
+CONFIGURATIONS = (
+    ("FV", "LU"),
+    ("FV, condensed", "LU"),
+    ("HFV", "LU"),
+    ("FV", "iterative"),
+    ("HFV", "iterative"),
+)
+"""The discretization and the solver of each run."""
+
+# ## The steady state
+#
 
 # We ramp the applied voltage from the formal potential with
 # {py:func}`ramp_voltage <rfbnics.operation.potentiostatic.ramp_voltage>`,
@@ -387,7 +491,7 @@ CONDENSED_CELL_SOLVER = {
 
 
 def solve_steady_state(
-    size: float, discretization: str
+    size: float, discretization: str, solver: str
 ) -> tuple[discrete.Discretization, HalfCell, dict[str, float]]:
     """Solve the flow and the steady state of the half-cell on one mesh.
 
@@ -395,6 +499,7 @@ def solve_steady_state(
         size: The cell size, in mm.
         discretization: The discretization of the concentrations, a key of
             :data:`DISCRETIZATIONS`.
+        solver: ``"LU"`` or ``"iterative"``, see :data:`CONFIGURATIONS`.
 
     Returns:
         The discretization, which holds the solution, the half-cell, and the
@@ -420,7 +525,7 @@ def solve_steady_state(
         permeability=1.0 / to_si(felt_data["inverse_permeability"], 1 / syu.m**2) * syu.m**2,
         bruggeman_exponent=math.log(porosity / tortuosity) / math.log(porosity),
     )
-    u, mu, rho, flow_systems, flow_bcs = create_flow(data["electrolyte"], felt, domain)
+    u, p, mu, rho, flow_systems, flow_bcs = create_flow(data["electrolyte"], felt, domain)
     cell = create_half_cell(domain, felt, u, mu, rho, discretization)
     conditions = cell.potential_conditions()
     if isinstance(cell, HybridFiniteVolumeHalfCell):
@@ -431,23 +536,34 @@ def solve_steady_state(
         discrete.DomainMaps({domain: marked}),
         max_quadrature_degree=4,
     )
+    iterative = solver == "iterative"
     for system in flow_systems:
-        solvers.Solver(disc[system], flow_bcs, petsc_options={"mat_mumps_icntl_14": 200}).solve()
+        solvers.Solver(
+            disc[system],
+            flow_bcs,
+            petsc_options=FLOW_ITERATIVE if iterative else FLOW_LU,
+            field_splits={"u": [u], "p": [p]} if iterative else None,
+        ).solve()
     flowed = time.perf_counter()
     cell.initialize(disc)
     clock = symbolic.Clock(domain, dt=1e-2)
     condensed = DISCRETIZATIONS[discretization][2]
+    if iterative:
+        options, splits = CELL_ITERATIVE, create_field_splits(cell)
+    else:
+        options, splits = (CONDENSED_CELL_LU if condensed else CELL_LU), None
     simulation = solvers.Simulation(
         disc,
         cell.model,
         conditions,
         clock=clock,
         scheme=solvers.BDF(1),
-        petsc_options=CONDENSED_CELL_SOLVER if condensed else CELL_SOLVER,
+        petsc_options=options,
         check_units=True,
         factorize_equations=True,
         time_scale=1e3,
         condensed=list(cell.gradients.values()) if condensed else (),
+        field_splits=splits,
     )
     formal_potential = to_si(data["couple"]["formal_potential"], syu.volt)
     potentiostatic.ramp_voltage(
@@ -467,7 +583,7 @@ def solve_steady_state(
     }
     if comm.rank == 0:
         print(
-            f"{discretization} at h = {size} mm: steady after {steps} steps, "
+            f"{discretization}, {solver}, at h = {size} mm: steady after {steps} steps, "
             f"i = {state.current_density / 10.0:.4f} mA/cm^2, runtimes {runtimes}",
             flush=True,
         )
@@ -584,7 +700,7 @@ def average_over_sections(
 
 # ## The comparison
 #
-# We solve every discretization on every mesh. Without RfbFoam's file, the
+# We solve every configuration on every mesh. Without RfbFoam's file, the
 # points are the centres of a uniform grid in the felt:
 
 # +
@@ -599,13 +715,19 @@ else:
 quantities = ("Fe2", "Fe3", "eta")
 rows, profiles = [], {}
 for size in SIZES:
-    for name in DISCRETIZATIONS:
-        disc, cell, runtimes = solve_steady_state(size, name)
+    for name, solver in CONFIGURATIONS:
+        disc, cell, runtimes = solve_steady_state(size, name, solver)
         current = cell.current_density(disc)
         values = evaluate_fields(disc, cell, points)
         if values is None:
             continue
-        row = {"size": size, "discretization": name, **runtimes, "current": current}
+        row = {
+            "size": size,
+            "discretization": name,
+            "solver": solver,
+            **runtimes,
+            "current": current,
+        }
         if reference is not None:
             for quantity in quantities:
                 row[f"difference_{quantity}"] = relative_difference(
@@ -613,7 +735,7 @@ for size in SIZES:
                 )
             row["difference_current"] = current / float(reference["current_density"]) - 1.0
         rows.append(row)
-        profiles[size, name] = {
+        profiles[size, name, solver] = {
             q: average_over_sections(points[:, 1], values[q], volumes)[1] for q in quantities
         }
 # -
@@ -630,8 +752,8 @@ if MPI.COMM_WORLD.rank == 0:
 # ## Panels of Fig. 8
 #
 # Each panel shows the profiles along the felt, from the inlet slot to the
-# outlet slot, of finite volumes on each mesh. Fig. 8(a) shows the
-# concentrations:
+# outlet slot, of finite volumes on each mesh, solved iteratively. Fig. 8(a)
+# shows the concentrations:
 
 # +
 if MPI.COMM_WORLD.rank == 0:
@@ -642,14 +764,14 @@ if MPI.COMM_WORLD.rank == 0:
         else None
     )
     markers = dict(zip(SIZES, "osd"))
-    figure, axes = plt.subplots(figsize=(5.0, 3.6), layout="constrained")
+    figure, axes = plt.subplots(figsize=(5.0, 4.6), layout="constrained")
     for quantity, label in (("Fe2", r"$\mathrm{Fe^{2+}}$"), ("Fe3", r"$\mathrm{Fe^{3+}}$")):
         if rfbfoam is not None:
             axes.plot(1e3 * y, rfbfoam[quantity], "-", color="k", label=f"RfbFoam, {label}")
         for size in SIZES:
             axes.plot(
                 1e3 * y,
-                profiles[size, "FV"][quantity],
+                profiles[size, "FV", "iterative"][quantity],
                 markers[size],
                 markevery=4,
                 fillstyle="none",
@@ -658,7 +780,7 @@ if MPI.COMM_WORLD.rank == 0:
     axes.set_xlabel("Position along the felt, $y$ (mm)")
     axes.set_ylabel(r"Concentration (mol/m$^3$)")
     axes.grid(True)
-    axes.legend(fontsize="small", ncols=2)
+    figure.legend(loc="outside lower center", fontsize="small", ncols=2)
     figure.savefig(results / "ftff_rfbfoam_concentrations.pdf")
     plt.show()
 # -
@@ -673,7 +795,7 @@ if MPI.COMM_WORLD.rank == 0:
     for size in SIZES:
         axes.plot(
             1e3 * y,
-            1e3 * profiles[size, "FV"]["eta"],
+            1e3 * profiles[size, "FV", "iterative"]["eta"],
             markers[size],
             markevery=4,
             fillstyle="none",
