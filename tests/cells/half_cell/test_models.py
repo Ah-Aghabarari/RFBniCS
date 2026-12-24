@@ -26,7 +26,7 @@ from sumfem.models import (
     NavierStokes,
 )
 from sumfem.solvers import BDF, Simulation
-from sumfem.symbolic import Clock, Domain, Field, Parameter, build_system
+from sumfem.symbolic import Clock, Domain, Field, Parameter, Subdomain, build_system
 from sumfem.symbolic.si import CONCENTRATION
 
 from rfbnics.cells import DiscontinuousHalfCell, FiniteVolumeHalfCell, HalfCell, RedoxHalfCell
@@ -114,6 +114,11 @@ def test_half_cells_have_consistent_units(reference):
     assert "cell_H_storage_Electrode" in names
     assert "cell_H_storage_InletChannel_OutletChannel" in names
     assert "cell_electrolyte_channels" in names
+    # The channels hold electrolyte but no solid
+    assert isinstance(cell.phi_s.domain, Subdomain)
+    assert cell.phi_s.domain.parent is box
+    assert cell.phi_s.domain.parent_markers == ("Electrode",)
+    assert cell.phi_l.domain is box
 
 
 def test_shared_parameters_are_used_as_given(reference):
