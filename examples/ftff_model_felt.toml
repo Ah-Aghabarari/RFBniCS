@@ -1,0 +1,16 @@
+# The carbon felt of RfbFoam's flow-through case FTFF_Model (Barzegari et al.,
+# 2026, https://doi.org/10.26434/chemrxiv.10001658/v1).
+
+porosity = 0.877
+tortuosity = 1.42
+# The effective conductivity of the solid, after the correction (1 - porosity)^1.5
+effective_conductivity = { value = 275.78, unit = "S/m" }
+specific_area = { value = 68010.0, unit = "1/m" }
+inverse_permeability = { value = 9.18e10, unit = "1/m**2" }
+
+# The mass transfer coefficient of the felt under flow,
+# k = coefficient (|u| / reference_speed)^exponent
+[mass_transfer]
+coefficient = { value = 7.75e-4, unit = "m/s" }
+exponent = 0.9818
+reference_speed = { value = 1.0, unit = "m/s" }
