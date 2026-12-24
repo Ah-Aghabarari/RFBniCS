@@ -45,7 +45,8 @@ def compare(disc, cell, problem, reference, dt, current, **options):
     fields = unknowns(cell)
     spaces = [disc.function_space(f) for f in fields]
     tests = ufl.TestFunctions(ufl.MixedFunctionSpace(*spaces))
-    marked = disc.maps.mesh_data(cell.phi_s.domain)
+    # The parent mesh: with channels, the solid potential lives on the electrode
+    marked = disc.maps.mesh_data(cell.phi_l.domain)
     residual = reference.electrochemistry(
         marked,
         [disc.function(f) for f in fields],
@@ -58,7 +59,8 @@ def compare(disc, cell, problem, reference, dt, current, **options):
     expected = ufl.extract_blocks(residual)
     for field, ours, theirs in zip(fields, problem.residual, expected, strict=True):
         a = dolfinx.fem.assemble_vector(ours).array
-        b = dolfinx.fem.assemble_vector(dolfinx.fem.form(theirs)).array
+        entity_maps = disc.maps.entity_maps or None
+        b = dolfinx.fem.assemble_vector(dolfinx.fem.form(theirs, entity_maps=entity_maps)).array
         scale = np.abs(b).max()
         assert scale > 0, field.name
         np.testing.assert_allclose(a, b, rtol=1e-9, atol=1e-11 * scale, err_msg=field.name)

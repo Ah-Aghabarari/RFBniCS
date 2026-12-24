@@ -90,7 +90,9 @@ class HalfCell(abc.ABC):
 
     The unknowns are the potential :math:`\phi_s` of the solid and
     :math:`\phi_l` of the electrolyte, and the concentration :math:`c_k` of
-    every ion with a reservoir concentration. They follow the balances
+    every ion with a reservoir concentration. With free channels, which hold
+    electrolyte but no solid, :math:`\phi_s` lives on the electrode's cells
+    only. They follow the balances
     :eq:`redox-half-cell`. The one ion without a reservoir concentration,
     the balanced ion, follows from electroneutrality, and its balance holds
     by :eq:`redox-half-cell-charge-sum`. Each subclass discretizes the
@@ -218,8 +220,9 @@ class HalfCell(abc.ABC):
             and of the names of its models, ``"<name>_<model>"``. The area
             ratio :math:`r` is the parameter ``"<name>.area_ratio"``.
         phi_s: The potential :math:`\phi_s` of the solid, if it exists, e.g.
-            over the electrode and its current collector. Created on the
-            domain otherwise.
+            over the electrode and its current collector. Created otherwise
+            on the electrode's cells for a cell with channels, and on the
+            domain without.
         phi_l: The potential :math:`\phi_l` of the electrolyte, if it exists,
             e.g. over the electrodes and the membrane of a full cell.
         concentrations: Existing concentration fields of transported ions,
@@ -440,7 +443,13 @@ class HalfCell(abc.ABC):
         element = ("Lagrange", potential_degree)
         species = self._concentration_element()
         existing = dict(concentrations or {})
-        self._phi_s = phi_s or Field("phi_s", domain, element, unit=syu.volt)
+        # The channels hold no solid, so the solid potential would have no
+        # equation there
+        solid = domain
+        if len(self._regions) > 1:
+            markers = self._electrode.markers
+            solid = Subdomain(f"{self._name}_solid", domain, domain.tdim, markers)
+        self._phi_s = phi_s or Field("phi_s", solid, element, unit=syu.volt)
         self._phi_l = phi_l or Field("phi_l", domain, element, unit=syu.volt)
         self._concentrations = types.MappingProxyType(
             {
@@ -765,7 +774,9 @@ class HalfCell(abc.ABC):
         if self._collector is not None:
             ds_collector = domain.ds(*self._collector)
             functionals["collector_area"] = 1.0 * ds_collector
-            functionals["collector_potential"] = self._phi_s * ds_collector
+            functionals["collector_potential"] = self._phi_s * self._phi_s.domain.ds(
+                *self._collector
+            )
         if self._membrane is not None:
             ds_membrane = domain.ds(*self._membrane)
             functionals["membrane_area"] = 1.0 * ds_membrane
