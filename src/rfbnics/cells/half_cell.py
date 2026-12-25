@@ -1796,11 +1796,24 @@ class DiscontinuousHalfCell(HalfCell):
             cover=True,
         )
         charge = e.diffusion_charge()
+
+        def flux(u: ufl.core.expr.Expr, grad_u: ufl.core.expr.Expr) -> ufl.core.expr.Expr:
+            """The flux of the transport factor, whose homogeneity tensor is ``f I``.
+
+            Args:
+                u: The field, on which the flux does not depend.
+                grad_u: The gradient of the field.
+
+            Returns:
+                The flux ``f grad_u``.
+            """
+            return transport * grad_u
+
         models: list[Residual] = [
             InteriorSymmetry(
                 f"{name}_electrolyte_facets",
                 self._phi_l,
-                transport,
+                flux,
                 diffusivity_weight(transport),
                 quantity=charge,
             )
@@ -1810,7 +1823,7 @@ class DiscontinuousHalfCell(HalfCell):
                 NitscheSymmetry(
                     f"{name}_electrolyte_inlet",
                     self._phi_l,
-                    transport,
+                    flux,
                     e.diffusion_charge(self._inlet),
                     inlet,
                     quantity=charge,
