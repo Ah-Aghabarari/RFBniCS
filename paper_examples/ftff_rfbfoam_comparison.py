@@ -448,9 +448,12 @@ CELL_ITERATIVE = {
 # Jacobian into the velocity block and the Schur complement of the pressure.
 # The Schur complement takes the inverse of the velocity block's diagonal,
 # which is close to the block itself in the felt, where Darcy's drag
-# dominates. One cycle of BoomerAMG preconditions each block:
+# dominates. One cycle of BoomerAMG preconditions each block. Newton's method
+# sets the tolerance of each linear solve by the rule of Eisenstat and
+# Walker, which solves accurately only close to the solution:
 
 FLOW_ITERATIVE = {
+    "snes_ksp_ew": True,
     "ksp_type": "fgmres",
     "ksp_gmres_restart": 300,
     "ksp_rtol": 1e-10,
@@ -471,14 +474,8 @@ FLOW_ITERATIVE = {
 # iteratively. Condensation already sets the field splits of the gradients and
 # the rest:
 
-CONFIGURATIONS = (
-    ("FV", "LU"),
-    ("FV, condensed", "LU"),
-    ("HFV", "LU"),
-    ("FV", "iterative"),
-    ("HFV", "iterative"),
-)
-"""The discretization and the solver of each run."""
+CONFIGURATIONS = {"LU": ("FV", "FV, condensed", "HFV"), "iterative": ("FV", "HFV")}
+"""The discretizations each solver solves."""
 
 # ## The steady state
 #
@@ -700,8 +697,9 @@ def average_over_sections(
 
 # ## The comparison
 #
-# We solve every configuration on every mesh. Without RfbFoam's file, the
-# points are the centres of a uniform grid in the felt:
+# We solve every configuration on every mesh, and compare each solution with
+# RfbFoam's. Without RfbFoam's file, the points are the centres of a uniform
+# grid in the felt:
 
 # +
 if reference is not None:
@@ -714,31 +712,58 @@ else:
     volumes = np.full(len(points), np.prod(extent) / len(points))
 quantities = ("Fe2", "Fe3", "eta")
 rows, profiles = [], {}
-for size in SIZES:
-    for name, solver in CONFIGURATIONS:
-        disc, cell, runtimes = solve_steady_state(size, name, solver)
-        current = cell.current_density(disc)
-        values = evaluate_fields(disc, cell, points)
-        if values is None:
-            continue
-        row = {
-            "size": size,
-            "discretization": name,
-            "solver": solver,
-            **runtimes,
-            "current": current,
-        }
-        if reference is not None:
-            for quantity in quantities:
-                row[f"difference_{quantity}"] = relative_difference(
-                    values[quantity], reference[quantity], volumes
-                )
-            row["difference_current"] = current / float(reference["current_density"]) - 1.0
-        rows.append(row)
-        profiles[size, name, solver] = {
-            q: average_over_sections(points[:, 1], values[q], volumes)[1] for q in quantities
-        }
+
+
+def solve_and_compare(size: float, discretization: str, solver: str) -> None:
+    """Solve one configuration on one mesh, and compare it with RfbFoam.
+
+    Appends the runtimes, the current density and the differences from
+    RfbFoam to ``rows``, and the profiles along the felt to ``profiles``, on
+    the first process.
+
+    Args:
+        size: The cell size, in mm.
+        discretization: The discretization of the concentrations, a key of
+            :data:`DISCRETIZATIONS`.
+        solver: ``"LU"`` or ``"iterative"``, a key of :data:`CONFIGURATIONS`.
+    """
+    disc, cell, runtimes = solve_steady_state(size, discretization, solver)
+    current = cell.current_density(disc)
+    values = evaluate_fields(disc, cell, points)
+    if values is None:
+        return
+    row = {
+        "size": size,
+        "discretization": discretization,
+        "solver": solver,
+        **runtimes,
+        "current": current,
+    }
+    if reference is not None:
+        for quantity in quantities:
+            row[f"difference_{quantity}"] = relative_difference(
+                values[quantity], reference[quantity], volumes
+            )
+        row["difference_current"] = current / float(reference["current_density"]) - 1.0
+    rows.append(row)
+    profiles[size, discretization, solver] = {
+        q: average_over_sections(points[:, 1], values[q], volumes)[1] for q in quantities
+    }
+
+
 # -
+
+# First, LU solves each discretization:
+
+for size in SIZES:
+    for name in CONFIGURATIONS["LU"]:
+        solve_and_compare(size, name, "LU")
+
+# Then, the iterative solvers solve the discretizations without condensation:
+
+for size in SIZES:
+    for name in CONFIGURATIONS["iterative"]:
+        solve_and_compare(size, name, "iterative")
 
 # The relative differences from RfbFoam, and the runtimes:
 
