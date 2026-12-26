@@ -14,9 +14,9 @@
 
 # # A vanadium half-cell in two dimensions, with flow
 #
-# This demo extends {doc}`vanadium_half_cell_1d` with the flow of the
+# This demo extends {doc}`../paper_examples/ese_pybamm_comparison` with the flow of the
 # electrolyte through the porous electrode, as the 2D example of
-# [RFBniCS](https://github.com/Ah-Aghabarari/RFBniCS) {footcite}`Aghabarari2026`.
+# RFBniCS {footcite}`Aghabarari2026`.
 # It shows how to:
 #
 # - Solve Darcy flow through the electrode with
@@ -62,7 +62,7 @@
 # Kozeny-Carman relation, see
 # {py:func}`kozeny_carman <sumfem.models.kozeny_carman>`.
 #
-# The half-cell is that of {eq}`half-cell` in {doc}`vanadium_half_cell_1d`,
+# The half-cell is that of {doc}`../paper_examples/ese_pybamm_comparison`,
 # with three changes:
 #
 # - The Nernst-Planck fluxes carry the ions with $\mathbf{u}$. The flow
@@ -135,7 +135,7 @@ marked = discrete.MeshData.from_locators(
 domain = symbolic.Domain.from_mesh("cell", rectangle, length_scale=width)
 # -
 
-# The porous electrode is the carbon felt of {doc}`vanadium_half_cell_1d`.
+# The porous electrode is the carbon felt of {doc}`../paper_examples/ese_pybamm_comparison`.
 # Its fibers, several micrometres thick {footcite}`Barzegari2026`, now
 # matter: their diameter sets the permeability and the mass transfer.
 # RFBniCS {footcite}`Aghabarari2026` uses a diameter far below that range,
@@ -219,7 +219,7 @@ outlet = symbolic.DirichletBC(p, "Outlet", outlet_pressure)
 
 # ## The half-cell
 #
-# The ions and the reservoir are those of {doc}`vanadium_half_cell_1d`, with
+# The ions and the reservoir are those of {doc}`../paper_examples/ese_pybamm_comparison`, with
 # sulfate from electroneutrality. The electrolyte takes the density and the
 # viscosity of the flow, which the mass transfer to the fibers uses:
 
@@ -242,7 +242,7 @@ reservoir = {
 electrolyte = Electrolyte("electrolyte", domain, ions, density=density, viscosity=viscosity)
 # -
 
-# The half-cell is the negative one of {doc}`vanadium_half_cell_1d`, with its
+# The half-cell is the negative one of {doc}`../paper_examples/ese_pybamm_comparison`, with its
 # couple. Its `velocity` is the superficial velocity of the flow, which
 # carries the ions and drives the `mass_transfer` to the fibers, a
 # {py:class}`~sumfem.electrochemistry.FiberCorrelation`. The ions leave
@@ -281,7 +281,7 @@ cell = FiniteVolumeHalfCell(
 
 # We discretize the flow and the half-cell together, so that they share
 # their parameters. The quadrature degree of the nonlinear kinetics is
-# bounded as in {doc}`vanadium_half_cell_1d`. A
+# bounded as in {doc}`../paper_examples/ese_pybamm_comparison`. A
 # {py:class}`Solver <sumfem.solvers.Solver>` solves the flow:
 
 disc = discrete.discretize(
@@ -538,7 +538,12 @@ plt.show()
 #
 # ## Charge, rest and discharge
 #
-# The half-cell follows the schedule of {doc}`vanadium_half_cell_1d`. A
+# We charge, rest and discharge the half-cell galvanostatically. Each stage
+# starts with short time steps, while the half-cell responds fast, and then
+# takes longer ones. Each stage gives its mode, the magnitude of the current
+# density in A/m², and its time steps, as pairs of a number of steps and their
+# size in seconds. The mode gives the sign of the current: negative on charge,
+# zero at rest and positive on discharge. A
 # {py:class}`Simulation <sumfem.solvers.Simulation>` runs it in parts, one
 # for each current and step size. Since we solved the flow once, the
 # simulation's model is the half-cell alone, and every step takes the

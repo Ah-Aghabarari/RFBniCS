@@ -40,7 +40,6 @@ python3 -m pip install -e .
 ```text
 RFBniCS/
 ├── comparisons/
-│   ├── pybamm/
 │   └── rfbfoam/
 ├── paper_examples/
 │   └── wang_et_al/
@@ -95,10 +94,7 @@ python examples/3D_galvanostatic.py
 
 ## Verification and comparison cases
 
-The scripts of the paper's figures are in [`paper_examples/`](paper_examples/), with the comparison with Wang et al. in [`paper_examples/wang_et_al/`](paper_examples/wang_et_al/). Scripts used for the other verification studies in the paper are available in `comparisons/`:
-
-- [`pybamm/`](comparisons/pybamm/): comparison with PyBaMM.
-- [`rfbfoam/`](comparisons/rfbfoam/): comparison with RfbFoam.
+The scripts of the paper's figures are in [`paper_examples/`](paper_examples/), with the comparison with Wang et al. in [`paper_examples/wang_et_al/`](paper_examples/wang_et_al/) and the comparison with PyBaMM in [`paper_examples/ese_pybamm_comparison.py`](paper_examples/ese_pybamm_comparison.py). The comparison with RfbFoam is in [`comparisons/rfbfoam/`](comparisons/rfbfoam/).
 
 ## License
 
