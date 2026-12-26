@@ -68,3 +68,4 @@ sphinx:
       sympy: ["https://docs.sympy.org/latest/", null]
       numpy: ["https://numpy.org/doc/stable/", null]
       scipy: ["https://docs.scipy.org/doc/scipy/", null]
+      pybamm: ["https://docs.pybamm.org/en/stable/", null]

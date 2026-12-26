@@ -35,6 +35,8 @@ docs = [
     "trame-pyvista[jupyter]",
 ]
 dev = ["pdbpp", "ipython", "mypy", "ruff"]
+# The other codes of the paper's comparisons
+paper-figures = ["RFBniCS[demos]", "pybamm>=26.12"]
 
 [tool.pytest.ini_options]
 addopts = ["--import-mode=importlib"]
@@ -53,7 +55,6 @@ line-length = 100
 indent-width = 4
 # The scripts of RFBniCS 1.0 that are not ported yet
 extend-exclude = [
-    "comparisons/pybamm",
     # Wang et al.'s solver, kept as they wrote it
     "paper_examples/wang_et_al/src",
     "comparisons/rfbfoam/rfbnics_ftff.py",

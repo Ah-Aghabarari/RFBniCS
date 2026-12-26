@@ -5,4 +5,6 @@ reduced = "V2"
 oxidized = "V3"
 rate_constant = { value = 2.5e-7, unit = "m/s" }
 formal_potential = { value = -0.36, unit = "V" }
+anodic_transfer = 0.5
+cathodic_transfer = 0.5
 oxidation_on_discharge = true
