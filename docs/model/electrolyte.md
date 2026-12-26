@@ -7,8 +7,7 @@ current that they carry. The {doc}`half-cell <half_cell>` and the
 
 ## Ions and electrolytes
 
-The electrolyte is a dilute solution of ions, which exert no forces on each
-other.
+We model the electrolyte as a dilute solution of ions, assuming they exert no forces on each other.
 
 ```{admonition} Definition
 :class: note
